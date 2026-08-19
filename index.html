@@ -1,0 +1,2609 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Let’s bloom together</title>
+<meta name="description" content="Plant a flower on the world map. Come back tomorrow and watch it open.">
+<link rel="canonical" href="https://daisey.com/bloom/">
+
+<!-- Icons. Two things were wrong here and both fail silently.
+
+     1. sizes="any" means "this resource is SCALABLE" — it is the attribute you
+        put on an SVG. favicon.ico is a bitmap, and declaring it as vector
+        misdescribes it to the browser's icon picker. It is now declared at the
+        size it actually is.
+     2. The PNG links were missing entirely. favicon-16x16.png and
+        favicon-32x32.png have been sitting in the folder unused since the
+        icons were generated; this is the snippet favicon.io ships with them,
+        and PNG is the path browsers handle most reliably.
+
+     The .ico stays last as the fallback for anything old. Paths are absolute
+     (/bloom/...) because the site lives in a subdirectory. -->
+<link rel="icon" type="image/png" sizes="32x32" href="/bloom/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/bloom/favicon-16x16.png">
+<link rel="icon" href="/bloom/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" sizes="180x180" href="/bloom/apple-touch-icon.png">
+<link rel="manifest" href="/bloom/site.webmanifest">
+<meta name="theme-color" content="#1b2842">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="let’s bloom together">
+<meta property="og:url" content="https://daisey.com/bloom/">
+<meta property="og:title" content="let’s bloom together">
+<meta property="og:description" content="Plant a flower on the world map. Come back tomorrow and watch it open.">
+<meta property="og:image" content="https://daisey.com/bloom/bloom-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A world map covered in flower emojis, titled let’s bloom together">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="let’s bloom together">
+<meta name="twitter:description" content="Plant a flower on the world map. Come back tomorrow and watch it open.">
+<meta name="twitter:image" content="https://daisey.com/bloom/bloom-preview.png">
+<meta name="twitter:image:alt" content="A world map covered in flower emojis, titled let’s bloom together">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-2QJ7BKBH2T"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag("js", new Date());
+  gtag("config", "G-2QJ7BKBH2T");
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,300..600,100,1&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  /* Bloom ships its own colour emoji so every visitor sees the same flower.
+     Windows 10's Segoe UI Emoji stopped at Emoji 13.1 and has no glyph for
+     🪷 lotus (Emoji 14.0) or 🪻 hyacinth (Emoji 15.0) — 20% of the garden
+     rendered as empty boxes there. Subset of Noto Color Emoji, SIL OFL 1.1,
+     17 glyphs, 69 KB. Rebuild by re-running pyftsubset against Noto Color
+     Emoji to add a plant; see OFL.txt for the source and licence. */
+  @font-face{
+    font-family:'BloomEmoji';
+    src:url('bloom-emoji.woff2') format('woff2');
+    font-display:block;   /* not swap: a flash of tofu is worse than a flash
+                             of nothing, and the file is 69 KB */
+  }
+  :root{
+    --night:#1b2842;
+    --sea:#2a3f69;
+    --sea-deep:#233658;
+    --land:#4a5730;
+    --coast:#6d7850;
+    --pollen:#efb03c;
+    --rust:#c16936;
+    --sky:#5c7eb1;
+    --shoot:#9dae5a;
+    --mist:#c1ccde;
+    --paper:#faf2e7;
+    --panel:rgba(27,40,70,.86);
+    --hair:rgba(250,242,231,.20);
+    --display:"Fraunces",Georgia,serif;
+    --ui:"Atkinson Hyperlegible",'BloomEmoji',system-ui,-apple-system,sans-serif;
+    /* BloomEmoji must come BEFORE system-ui, not after it.
+       On macOS, `system-ui` is not a plain font — it resolves to the system
+       font WITH its CoreText cascade, and that cascade includes Apple Color
+       Emoji. So if system-ui is listed first it hands back Apple's flowers and
+       BloomEmoji is never consulted, no matter how far down the list it sits.
+       Linux does not do this, which is why the simulation showed it working.
+       Second position is deliberate: Atkinson stays first so IT sets the line
+       metrics (BloomEmoji is a 109ppem bitmap font and would inflate them).
+       Verified no layout shift: panel height and all four paragraph heights
+       identical before and after. Latin is untouched either way — BloomEmoji
+       contains 17 emoji and no letters. */
+    --emoji:'BloomEmoji',"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--night);color:var(--paper);font-family:var(--ui);
+    overflow:hidden;overscroll-behavior:none;
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage{position:fixed;inset:0}
+  #map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #map.dragging{cursor:grabbing}
+  #map.over{cursor:pointer}
+  #map.aiming{cursor:crosshair}
+  #vignette{position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(120% 90% at 50% 45%,transparent 40%,rgba(18,27,46,.78) 100%)}
+
+  /* ---------- top bar ---------- */
+  .top{position:absolute;top:0;left:0;right:0;display:flex;align-items:flex-start;
+    justify-content:space-between;gap:16px;padding:20px 24px;pointer-events:none;
+    background:linear-gradient(to bottom,rgba(27,40,70,.82),transparent)}
+  .wordmark{font-family:var(--display);font-variation-settings:"SOFT" 100,"WONK" 1,"opsz" 100;
+    font-weight:400;font-size:26px;letter-spacing:.005em;line-height:1;color:var(--paper)}
+  .wordmark span{color:var(--pollen)}
+  .tagline{font-size:12.5px;color:var(--mist);opacity:.8;margin-top:6px;letter-spacing:.02em}
+  .byline{font-size:11.5px;color:var(--mist);opacity:.55;margin-top:9px;letter-spacing:.03em;
+    pointer-events:auto;transition:opacity .25s}
+  .byline:hover{opacity:.9}
+  .byline a{color:var(--pollen);text-decoration:none;border-bottom:1px solid rgba(239,176,60,.45);
+    padding-bottom:1px;transition:border-color .2s,color .2s}
+  .byline a:hover{border-bottom-color:var(--pollen)}
+  .counts{display:flex;gap:22px;text-align:right;pointer-events:none}
+  .stat b{display:block;font-family:var(--display);font-variation-settings:"SOFT" 100,"WONK" 1;
+    font-weight:400;font-size:24px;line-height:1.1;color:var(--paper);font-variant-numeric:tabular-nums}
+  .stat b.bump{animation:bump .9s cubic-bezier(.2,.9,.3,1.2)}
+  @keyframes bump{
+    0%{transform:scale(1);color:var(--paper)}
+    22%{transform:scale(1.22);color:var(--pollen)}
+    100%{transform:scale(1);color:var(--paper)}}
+  .stat i{display:block;font-style:normal;font-size:10.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--mist);opacity:.65;margin-top:3px}
+  /* the goal, under PLANTED. dotted rather than solid so it reads as a footnote
+     to the number above it and not as a fourth statistic in its own right */
+  .stat .goal{display:block;margin-top:6px;margin-left:auto;background:none;border:0;
+    padding:0 0 1px;font-family:var(--ui);font-size:10.5px;letter-spacing:.05em;
+    cursor:pointer;color:var(--pollen);opacity:.85;pointer-events:auto;
+    font-variant-numeric:tabular-nums;border-bottom:1px dotted rgba(239,176,60,.5);
+    transition:opacity .2s,border-color .2s,color .2s}
+  .stat .goal:hover{opacity:1;border-bottom-color:var(--pollen)}
+  /* reached but not yet paid: shoot-green, the colour of something growing */
+  .stat .goal.reached{color:var(--shoot);border-bottom-color:rgba(157,174,90,.55)}
+  .stat .goal[hidden]{display:none}
+  /* Two kinds of picture can sit in this slot and they must never be mistaken for
+     each other. A logo is someone else's mark: it floats free on the panel, no
+     frame, because a border around a trademark reads as the site claiming it. An
+     illustration is mine — a drawing of a tree, not an institution — so it gets a
+     visible card: rounded, hairline border, tinted well. Anything framed like this
+     is a picture of a thing; anything floating is an organisation. */
+  /* A MARK SITS BESIDE THE STORY, NOT ON TOP OF IT. Centred at 230px it was the first
+     thing the eye landed on and it out-shouted the sentences it was supposed to be
+     illustrating — someone else's logo taking the panel's centre stage. Floated right
+     at ~a third of the width it reads as a credit next to the paragraph about them,
+     which is the right weight for a destination Daisey is describing rather than
+     advertising. renderGoalMain emits a mark BEFORE the blurb so the text can wrap it;
+     an illustration still comes after, because it is the subject, not a credit. */
+  .about img.orgmark{float:right;width:min(122px,34%);height:auto;
+    margin:3px 0 8px 15px;opacity:.92}
+  /* An illustration is ink on paper, so it gets paper. Not decoration: the tree
+     drawing is dark navy line-work on a transparent ground, and on the panel's own
+     navy it is all but invisible — no amount of framing fixes that, only a light
+     ground does. It also completes the split. A logo floats on the panel; a drawing
+     sits on a page. max-height bounds a tall or square illustration without assuming
+     any particular aspect — the tree is a 4:1 strip, the next one may not be. */
+  .about img.orgart{display:block;width:min(300px,88%);height:auto;max-height:190px;
+    object-fit:contain;margin:18px auto 6px;padding:11px 13px;border-radius:15px;
+    background:var(--paper);box-shadow:0 2px 14px rgba(8,14,28,.28)}
+  /* both rules above set display:block, which outranks the [hidden] attribute — a
+     picture that 404s has to be told to go away twice */
+  .about img[hidden]{display:none}
+  /* The destination's picture is a link whenever the destination has a page of its own
+     — the same target its name uses, and the same one the history entry uses. The
+     ANCHOR carries the width and the centring, and the image simply fills it, so the
+     clickable area is the picture rather than the full width of the panel. The two
+     rules mirror .about img.orgmark / .orgart above, including at 480px. */
+  .about a.orglink{display:block;float:right;width:min(122px,34%);
+    margin:3px 0 8px 15px;transition:opacity .2s}
+  /* an illustration keeps the old centred block — it is the picture of the thing */
+  .about a.orglink.art{float:none;width:min(300px,88%);margin:18px auto 6px}
+  /* A LONG STRIP LOCKUP KEEPS THE OLD CENTRED BLOCK, and the reason is worth writing
+     down because it inverts what you would guess. What made the Wild Ones mark shout
+     was not its width, it was its HEIGHT: at 1.5:1 a 230px box is 153px tall and it
+     towers over the paragraph beside it. The Fund's 2.8:1 lockup in the same 230px box
+     is only 81px tall — a banner, not a billboard — and it never had this problem.
+     Shrinking it to a float would only make it the smudge the history rules already
+     record at 52px. So: tall-ish marks float out of the way, strip lockups stay put.
+     renderGoalMain reads the ratio off the w/h already in ORGS. */
+  .about a.orglink.wide, .about img.orgmark.wide{float:none;width:min(230px,68%);
+    margin:18px auto 4px}
+  .about a.orglink:hover{opacity:.82}
+  /* The anchor is the one that floats and the one that carries the width; the image just
+     fills it. Both selectors name the image's own class so this beats `.about
+     img.orgmark.wide` — at equal-ish specificity the percentage got applied TWICE, once
+     to the anchor and again to the image inside it, and the Fund's mark rendered 57px
+     wide instead of 230. Caught by measuring the box, not by looking at it. */
+  .about a.orglink img.orgmark, .about a.orglink img.orgart{float:none;width:100%;margin:0}
+  /* the float lives inside #goalCurrent and must not leak onto the paragraphs that
+     follow it — flow-root contains it without an empty clearing element */
+  #goalCurrent{display:flow-root}
+  /* display:block outranks [hidden] here too, and the stakes are higher than a gap: an
+     un-hidden link around a 404'd picture is an invisible but live click target */
+  .about a.orglink[hidden]{display:none}
+  /* A link inside a sentence — the destination's name, or a phrase a blurb chooses to
+     link. Same language as the ticker's a.tlink: it inherits the colour it sits in,
+     underlines faintly and goes pollen on hover, so it never reads as a button. */
+  .about a.olink{color:inherit;text-decoration:underline;
+    text-decoration-color:rgba(250,242,231,.38);text-underline-offset:3px;
+    text-decoration-thickness:1px;transition:color .15s,text-decoration-color .15s}
+  .about a.olink:hover{color:var(--pollen);text-decoration-color:var(--pollen)}
+
+  /* ---------- where the flowers have gone ---------- */
+  /* A history, not a partners wall: past tense, dated, and nobody appears until
+     the money actually moved. It sits under the current milestone, so the rule
+     for reading it is simply "above the line is a promise, below it is a fact". */
+  .history{margin:26px 0 0;padding:18px 0 0;border-top:1px solid var(--hair)}
+  .history h3{margin:0 0 3px;font-family:var(--ui);font-size:11.5px;font-weight:700;
+    letter-spacing:.07em;text-transform:uppercase;color:var(--mist);opacity:.72}
+  .history p.hnote{margin:0 0 4px;font-size:12.5px;line-height:1.55;
+    color:var(--mist);opacity:.7}
+  .history ul{list-style:none;margin:0;padding:0}
+  /* 30/70. Wide enough that the Fund's lockup is legible — at 52px it was a smudge —
+     but not so wide that the two columns read as a pair. At half and half they echoed
+     the two buttons underneath and the whole foot of the panel looked like one stacked
+     grid rather than a list above a row of controls. */
+  .history li{display:grid;grid-template-columns:30% 1fr;align-items:center;
+    gap:0 16px;padding:15px 0;border-top:1px solid var(--hair)}
+  .history li:first-child{border-top:0}
+  .history a.mark{grid-row:span 2;display:block;transition:opacity .2s}
+  .history a.mark:hover{opacity:.82}
+  /* the name links where the mark does — quietly, so the row still reads as a ledger
+     entry and not as a promoted link */
+  .history .who a{color:inherit;text-decoration:none;padding-bottom:1px;
+    border-bottom:1px solid rgba(250,242,231,.26);transition:.2s}
+  .history .who a:hover{color:var(--pollen);border-bottom-color:var(--pollen)}
+  /* The mark is small here on purpose — a ledger with faces, not a logo wall. These
+     carry their own class names rather than reusing the panel's: the panel rules are
+     `.about img.orgmark`, which would match here too and blow a 52px thumbnail up to
+     230px, and the 480px media query would win the tie by coming later in the file. */
+  .history img{grid-row:span 2;display:block;width:100%;height:auto;max-height:76px;
+    object-fit:contain;object-position:left center}
+  /* same paper card as the panel, for the same reason — dark line-work needs it */
+  .history img.histart{padding:6px 8px;border-radius:10px;background:var(--paper);
+    max-height:66px;object-position:center}
+  .history .who{font-size:13.5px;line-height:1.45;color:var(--paper)}
+  .history .gave{font-size:11.5px;line-height:1.7;letter-spacing:.02em;
+    color:var(--shoot);opacity:.92}
+  /* one date per line, and never broken across two. nowrap is deliberate: if the
+     column is ever too narrow the date overflows visibly instead of quietly folding
+     "sent May 27," onto one line and "2026" onto the next, which is how it read at
+     375px before the column ratio below was tuned. */
+  .history .gave span{display:block;white-space:nowrap}
+  /* an org with no picture yet still gets its row — the text just takes the width */
+  .history li.nomark{grid-template-columns:1fr}
+
+  /* ---------- ticker ---------- */
+  /* ---------- bottom bar: ticker | plant | zoom ---------- */
+  .bottombar{position:absolute;left:0;right:0;bottom:26px;padding:0 24px;
+    display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:20px;
+    pointer-events:none}
+  .ticker{min-width:0;display:flex;align-items:center;gap:11px;pointer-events:none}
+  .pulse{width:7px;height:7px;border-radius:50%;background:var(--pollen);flex:none;
+    box-shadow:0 0 0 0 rgba(239,176,60,.6);animation:ping 2.6s ease-out infinite}
+  @keyframes ping{0%{box-shadow:0 0 0 0 rgba(239,176,60,.55)}70%{box-shadow:0 0 0 11px rgba(239,176,60,0)}100%{box-shadow:0 0 0 0 rgba(239,176,60,0)}}
+  .ticker p{margin:0;min-width:0;font-size:13.5px;color:var(--mist);line-height:1.45;
+    overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    transition:opacity .45s ease,transform .45s ease}
+  .ticker p em{font-style:normal;color:var(--paper)}
+  /* the ONLY thing in the ticker that accepts a pointer — the strip itself
+     keeps pointer-events:none so drags still reach the map beneath it */
+  .ticker p a.tlink{pointer-events:auto;cursor:pointer;color:var(--paper);
+    text-decoration:underline;text-decoration-color:rgba(250,242,231,.38);
+    text-underline-offset:3px;text-decoration-thickness:1px;
+    transition:color .15s,text-decoration-color .15s}
+  .ticker p a.tlink:hover{color:var(--pollen);text-decoration-color:var(--pollen)}
+  .ticker p .ago{opacity:.55}
+  .ticker.swap p{opacity:0;transform:translateY(6px)}
+
+  /* ---------- controls ---------- */
+  .zoom{justify-self:end;pointer-events:auto;display:flex;flex-direction:column;gap:1px;
+    border-radius:12px;overflow:hidden;border:1px solid var(--hair);background:var(--panel);
+    backdrop-filter:blur(14px)}
+  .zoom button{width:44px;height:44px;border:0;background:transparent;color:var(--paper);
+    font-size:19px;cursor:pointer;display:grid;place-items:center;transition:background .18s}
+  .zoom button+button{border-top:1px solid var(--hair)}
+  .zoom button:hover{background:rgba(200,194,232,.1)}
+  .zoom svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round}
+
+  /* ---------- CTA ---------- */
+  .cta-wrap{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:9px;
+    transition:opacity .3s ease}
+  .cta{border:0;cursor:pointer;font-family:var(--ui);font-weight:700;font-size:16px;
+    letter-spacing:.01em;color:#2c3416;background:var(--pollen);padding:15px 30px;
+    border-radius:999px;display:flex;align-items:center;gap:10px;
+    box-shadow:0 0 0 0 rgba(239,176,60,.5),0 10px 34px rgba(239,176,60,.28);
+    transition:transform .18s cubic-bezier(.2,.9,.3,1.2),box-shadow .3s;
+    animation:breathe 4.5s ease-in-out infinite}
+  @keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(239,176,60,.42),0 10px 34px rgba(239,176,60,.24)}
+    55%{box-shadow:0 0 0 14px rgba(239,176,60,0),0 10px 34px rgba(239,176,60,.3)}}
+  .cta:hover{transform:translateY(-2px)}
+  .cta:active{transform:translateY(0) scale(.98)}
+  /* Any inline emoji that must come from OUR font, not the visitor's.
+     The flowers live in Plane 1, which no text font covers, so they reach
+     BloomEmoji on their own. ☕ U+2615 sits in the BMP symbols block, which
+     ordinary text fonts DO cover — so a text font earlier in the stack wins
+     and paints a flat monochrome cup. This puts BloomEmoji first for it. */
+  .em{font-family:var(--emoji)}
+  .cta .em{font-size:18px;line-height:1;font-family:var(--emoji)}
+  .sub{font-size:11.5px;color:var(--mist);opacity:.62;letter-spacing:.02em}
+  .sub button{background:none;border:0;color:var(--pollen);font:inherit;cursor:pointer;
+    text-decoration:underline;text-underline-offset:2px;padding:0;opacity:.9}
+
+  /* ---------- picker sheet ---------- */
+  .sheet{position:absolute;left:50%;bottom:26px;transform:translate(-50%,26px);
+    width:min(470px,calc(100vw - 36px));background:var(--panel);backdrop-filter:blur(20px);
+    border:1px solid var(--hair);border-radius:22px;padding:22px;
+    box-shadow:0 24px 70px rgba(0,0,0,.55);opacity:0;pointer-events:none;
+    transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.1)}
+  .sheet.open{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .sheet h2{margin:0 0 3px;font-family:var(--display);font-variation-settings:"SOFT" 100,"WONK" 1;
+    font-weight:400;font-size:21px;letter-spacing:.005em}
+  .sheet .note{margin:0 0 16px;font-size:12.5px;color:var(--mist);opacity:.75;line-height:1.5}
+  .petals{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+  .petals button{aspect-ratio:1;border:1px solid transparent;background:rgba(200,194,232,.07);
+    border-radius:14px;font-size:26px;line-height:1;cursor:pointer;
+    font-family:var(--emoji);   /* buttons do not inherit font-family */
+    display:grid;place-items:center;transition:transform .16s,background .16s,border-color .16s}
+  .petals button:hover{background:rgba(200,194,232,.15);transform:translateY(-2px)}
+  .petals button[aria-pressed=true]{border-color:var(--pollen);background:rgba(239,176,60,.2)}
+  .row{display:flex;gap:9px}
+  .row button,.row a.btn{flex:1;padding:13px;border-radius:12px;font-family:var(--ui);font-size:14px;
+    display:flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;
+    font-weight:700;cursor:pointer;border:1px solid var(--hair);transition:.18s}
+  .ghost{background:transparent;color:var(--mist)}
+  .ghost:hover{background:rgba(200,194,232,.09);color:var(--paper)}
+  .solid{background:var(--pollen);color:#2c3416;border-color:transparent}
+  .solid:hover{filter:brightness(1.06)}
+  .solid:disabled{opacity:.4;cursor:not-allowed;filter:none}
+
+  /* ---------- toast + tooltip ---------- */
+  /* ---------- about ---------- */
+  .byline button.linkish{background:none;border:0;padding:0;font:inherit;cursor:pointer;
+    color:var(--pollen);border-bottom:1px solid rgba(239,176,60,.45);
+    padding-bottom:1px;transition:border-color .2s}
+  .byline button.linkish:hover{border-bottom-color:var(--pollen)}
+  /* Fixed, not absolute, and measured in dvh. On iOS the body's 100% height is the
+     viewport with the browser chrome retracted, so an absolutely-positioned sheet
+     anchored to the bottom sits partly under the URL bar — which is what pushed the
+     buttons off-screen in an in-app browser while looking perfect on desktop.
+     `dvh` tracks the actually-visible height; the vh line above it is the fallback
+     for anything too old to know the unit. */
+  .about{position:fixed;left:50%;transform:translate(-50%,26px);
+    bottom:calc(20px + env(safe-area-inset-bottom,0px));
+    width:min(460px,calc(100vw - 36px));
+    max-height:min(76vh,720px);
+    max-height:min(90dvh,900px);overflow-y:auto;
+    background:var(--panel);backdrop-filter:blur(20px);
+    border:1px solid var(--hair);border-radius:22px;padding:22px;
+    box-shadow:0 24px 70px rgba(0,0,0,.55);opacity:0;pointer-events:none;
+    transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.1);z-index:6}
+  .about.open{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .about h2{margin:0 0 12px;font-family:var(--display);
+    font-variation-settings:"SOFT" 100,"WONK" 1;font-weight:400;font-size:21px}
+  .about p{margin:0 0 13px;font-size:14px;line-height:1.62;color:var(--mist)}
+  /* em is the site's highlight, not an italic — same as the ticker uses */
+  .about p em{font-style:normal;color:var(--paper)}
+  .about p.call{color:var(--paper);font-family:var(--display);
+    font-variation-settings:"SOFT" 100,"WONK" 1;font-weight:400;
+    font-size:19px;line-height:1.45;margin-top:18px;text-align:center}
+  .about p.call em{font-style:normal;color:var(--pollen)}
+  .about p.petalrow{font-size:22px;letter-spacing:.14em;margin:8px 0 4px;text-align:center}
+  /* A panel can still outgrow a small phone, and when it did the buttons waited at
+     the end of a scroll nobody knew was there. Sticky keeps them pinned to the
+     bottom of the panel instead; the gradient stops text sliding under them.
+     With no overflow this is a no-op — the gradient resolves to the panel's own
+     colour and the row sits where it always did. */
+  .about .row{position:sticky;bottom:0;z-index:1;
+    margin-top:22px;padding-top:14px;
+    background:linear-gradient(to top,rgba(27,40,70,.98) 56%,rgba(27,40,70,0))}
+  /* heading and its sibling link share a baseline, so the link reads as a quiet
+     aside to the title rather than a second control */
+  .sheethead{display:flex;align-items:baseline;justify-content:space-between;
+    gap:12px;margin:0 0 12px}
+  .sheethead h2{margin:0}
+  .receiptlink{background:none;border:0;padding:0 0 1px;cursor:pointer;
+    font-family:var(--ui);font-size:12.5px;color:var(--pollen);opacity:.85;
+    border-bottom:1px solid rgba(239,176,60,.45);white-space:nowrap;
+    transition:opacity .2s,border-color .2s}
+  .receiptlink:hover{opacity:1;border-bottom-color:var(--pollen)}
+  .receiptlink[hidden]{display:none}
+  /* the receipts: number, cause, and the one line that says whether it really went */
+  .receipts{list-style:none;margin:2px 0 0;padding:0}
+  .receipts li{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;
+    padding:11px 0;border-top:1px solid var(--hair)}
+  .receipts li:first-child{border-top:0;padding-top:2px}
+  .receipts .n{font-family:var(--display);font-variation-settings:"SOFT" 100,"WONK" 1;
+    font-weight:400;font-size:15px;color:var(--paper);min-width:46px}
+  .receipts .cause{font-size:14px;line-height:1.5;color:var(--mist)}
+  .receipts .state{grid-column:2;font-size:11.5px;letter-spacing:.02em;
+    opacity:.8;margin-top:3px;color:var(--mist)}
+  .receipts li.done .n,.receipts li.done .state{color:var(--shoot)}
+  .receipts li.reached .n,.receipts li.reached .state{color:var(--pollen)}
+  .receipts li.ahead{opacity:.5}
+  /* the proof link inherits its row's colour so it never fights the status it sits on */
+  .receipts a.proof{color:inherit;text-decoration:none;
+    border-bottom:1px solid currentColor;padding-bottom:1px;opacity:.85;
+    transition:opacity .2s}
+  .receipts a.proof:hover{opacity:1}
+  /* an icon-only tile: fixed width so the two text buttons keep the rest */
+  .row a.icon{flex:0 0 46px;min-width:46px;padding:13px 0}
+  .row a.icon svg{width:19px;height:19px;display:block;fill:currentColor}
+  .row a.btn{white-space:nowrap}
+  /* `.row a.btn` sets display:flex, which outranks the [hidden] attribute's own
+     display:none — without this line a hidden button is still on screen. The panel
+     swaps between two of these, so it is load-bearing, not defensive. */
+  .row a.btn[hidden],.row button[hidden]{display:none}
+  /* Three buttons need about 390px of room. Below that, keep the coffee and the
+     Venmo tile together on one line and let the plant button take the next. */
+  @media (max-width:480px){
+    /* phones have the least room and the logo is the most expendable thing in the
+       panel — smaller here, untouched everywhere else */
+    /* the mark keeps floating on a phone — at 34% of ~293px it is ~100px with ~178px
+       left for the text, which still holds four or five words a line. Going back to a
+       centred block here would put the logo front and centre on the screen size where
+       it dominates most. */
+    .about img.orgmark{width:min(100px,32%);margin:2px 0 6px 13px}
+    .about a.orglink.wide, .about img.orgmark.wide{width:min(160px,46%);
+      margin:12px auto 2px}
+    .about img.orgart{width:min(250px,84%);max-height:150px;margin:12px auto 4px;
+      padding:9px 10px}
+    /* the anchor owns the width when the picture links, so it needs the same shrink */
+    .about a.orglink{width:min(100px,32%);margin:2px 0 6px 13px}
+    .about a.orglink.art{width:min(250px,84%);margin:12px auto 4px}
+    .about .row{flex-wrap:wrap}
+    .about .row #aboutCoffee,.about .row #receiptCoffee{flex:1 1 auto}
+    .about .row #aboutPlant,.about .row #receiptPlant{flex:1 0 100%;white-space:nowrap}
+  }
+  /* a soft backdrop so a tap anywhere outside closes the panel, and the
+     map underneath does not catch the tap as a pan or a plant */
+  .backdrop{position:fixed;inset:0;background:rgba(12,18,32,.38);
+    opacity:0;pointer-events:none;transition:opacity .25s;z-index:5}
+  .backdrop.on{opacity:1;pointer-events:auto}
+
+  /* ---------- share card ---------- */
+  .share{position:absolute;left:50%;bottom:26px;transform:translate(-50%,26px);
+    width:min(390px,calc(100vw - 36px));background:var(--panel);backdrop-filter:blur(20px);
+    border:1px solid var(--hair);border-radius:22px;padding:18px;
+    box-shadow:0 24px 70px rgba(0,0,0,.55);opacity:0;pointer-events:none;
+    transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.1);z-index:5}
+  .share.open{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .share h2{margin:0 0 12px;font-family:var(--display);
+    font-variation-settings:"SOFT" 100,"WONK" 1;font-weight:400;font-size:19px}
+  .share .card{width:100%;aspect-ratio:1;border-radius:14px;display:block;
+    background:rgba(250,242,231,.06);object-fit:cover}
+  .share .card.loading{animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.45}50%{opacity:.8}}
+  .share .row{margin-top:14px}
+  .share .tiny{margin:10px 0 0;font-size:11.5px;color:var(--mist);opacity:.6;text-align:center}
+  .share .picks{display:none;gap:7px;margin-top:12px;flex-wrap:wrap;justify-content:center}
+  .share .picks.on{display:flex}
+  .share .picks button{flex:1 1 auto;min-width:82px;padding:10px 12px;border-radius:11px;
+    border:1px solid var(--hair);background:transparent;color:var(--mist);
+    font-family:var(--ui);font-size:12.5px;font-weight:700;cursor:pointer;transition:.18s}
+  .share .picks button:hover{background:rgba(200,194,232,.1);color:var(--paper)}
+  .toast{position:absolute;left:0;right:0;margin-inline:auto;top:88px;transform:translateY(-14px);
+    background:var(--panel);backdrop-filter:blur(16px);border:1px solid var(--hair);
+    border-radius:20px;padding:11px 20px;font-size:13.5px;color:var(--paper);
+    width:fit-content;max-width:min(460px,calc(100vw - 32px));text-align:center;line-height:1.4;
+    opacity:0;pointer-events:none;transition:.35s cubic-bezier(.2,.9,.3,1.1);
+    box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .tip{position:absolute;pointer-events:none;background:var(--panel);backdrop-filter:blur(12px);
+    border:1px solid var(--hair);border-radius:11px;padding:7px 11px;font-size:12.5px;
+    max-width:min(260px,calc(100vw - 24px));width:max-content;text-align:center;line-height:1.35;
+    color:var(--paper);opacity:0;transition:opacity .16s;transform:translate(-50%,-138%)}
+  .tip.show{opacity:1}
+  .tip b{font-variant-numeric:tabular-nums}
+  .tip span{color:var(--mist);opacity:.75}
+
+  .hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-family:var(--display);font-variation-settings:"SOFT" 100,"WONK" 1;font-weight:300;
+    font-size:20px;color:var(--paper);text-shadow:0 2px 24px rgba(0,0,0,.9);
+    opacity:0;transition:opacity .3s;pointer-events:none;text-align:center;
+    max-width:min(420px,calc(100vw - 40px));line-height:1.35}
+  .hint.show{opacity:1}
+
+  @media (max-width:720px){
+    .top{padding:14px 16px}
+    .wordmark{font-size:21px}.tagline{display:none}
+    .byline{font-size:10.5px;margin-top:5px;opacity:.88}
+    .counts{gap:15px}.stat b{font-size:18px}.stat i{font-size:9px;letter-spacing:.1em}
+    .bottombar{grid-template-columns:1fr;justify-items:center;gap:14px;bottom:20px;padding:0 16px}
+    .ticker{justify-self:stretch}
+    .zoom{display:none}
+    .cta{padding:14px 26px}
+  }
+  @media (max-width:430px){ .counts .stat:last-child{display:none} }
+  /* No pointer means no hover, so the "brighten on hover" state is unreachable.
+     Show it by default rather than leaving these links permanently dimmed. */
+  @media (hover: none){
+    .byline{opacity:.88}
+    .byline a{border-bottom-color:var(--pollen)}
+    .byline button.linkish{border-bottom-color:var(--pollen)}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.01ms!important;animation-iteration-count:1!important;
+      transition-duration:.08s!important}
+  }
+  :focus-visible{outline:2px solid var(--pollen);outline-offset:3px;border-radius:6px}
+</style>
+
+<div id="stage">
+  <canvas id="map" aria-label="World map of planted flowers"></canvas>
+  <div id="vignette"></div>
+
+  <header class="top">
+    <div>
+      <div class="wordmark">let’s <span>bloom</span> together</div>
+      <div class="tagline">plant a seed today, come back tomorrow and see your flower!</div>
+      <div class="byline">© 2026 · created by <a href="https://daisey.com" target="_blank" rel="noopener">daisey</a> · <button class="linkish" id="aboutBtn">what is this</button></div>
+    </div>
+    <div class="counts">
+      <div class="stat"><b id="s-total">—</b><i>planted</i><button class="goal" id="goalBtn" hidden>—</button></div>
+      <div class="stat"><b id="s-country">—</b><i>countries</i></div>
+      <div class="stat"><b id="s-today">—</b><i>in bloom</i></div>
+    </div>
+  </header>
+
+  <div class="bottombar">
+    <div class="ticker" id="ticker"><span class="pulse"></span><p id="ticker-text">waking the garden…</p></div>
+
+    <div class="cta-wrap" id="ctaWrap">
+      <button class="cta" id="plantBtn"><span class="em">🌱</span> Plant a flower</button>
+      <div class="sub" id="subline">one tap to plant &nbsp;·&nbsp; it opens tomorrow, and stays forever</div>
+    </div>
+
+    <div class="zoom">
+      <button id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button id="zfit" aria-label="Show the whole world"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4a15 15 0 010 16M12 4a15 15 0 000 16"/></svg></button>
+    </div>
+  </div>
+
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h2 id="sheetTitle">Choose what will grow</h2>
+    <p class="note" id="sheetNote">It goes in where you are, rounded to the nearest kilometre, so it points at your town and never your door. It opens into a bloom 24 hours from now.</p>
+    <div class="petals" id="petals"></div>
+    <div class="row">
+      <button class="ghost" id="cancelBtn">Never mind</button>
+      <button class="solid" id="confirmBtn" disabled>Plant it</button>
+    </div>
+  </section>
+
+  <section class="about" id="goalSheet" role="dialog" aria-modal="true" aria-labelledby="goalTitle">
+    <div class="sheethead">
+      <h2 id="goalTitle">where the flowers go</h2>
+      <button class="receiptlink" id="receiptsToggle" hidden>the receipts →</button>
+    </div>
+    <div id="goalMain">
+    <!-- The standing copy is hardcoded because it is true of every milestone. The
+         parts that change with the destination — the lede, the blurb, the picture,
+         the closing line and the button — are filled by renderGoalMain() from ORGS,
+         so a new destination is an edit to one object and nothing else. -->
+    <p>Every goal this map reaches, I do something real for the pollinators — a donation,
+      maybe trees in the ground, maybe a day volunteering at a local garden. Each goal is
+      different, and I’ll always tell you what we’re working toward next.</p>
+    <div id="goalCurrent"></div>
+    <p>I’m one person, not a foundation, so what I do is small. I’d rather say that plainly
+      than let it sound bigger than it is. But it’s real, and it happens every time we
+      reach the next goal.</p>
+    <p id="goalClose"></p>
+    <div class="history" id="goalHistory" hidden></div>
+    <div class="row">
+      <!-- exactly one of these two is ever visible; see renderGoalMain() -->
+      <a class="ghost btn" id="goalGive" hidden target="_blank" rel="noopener"></a>
+      <a class="ghost btn" id="goalCoffee" hidden href="https://www.buymeacoffee.com/daiseykat"
+         target="_blank" rel="noopener"><span class="em">☕</span> buy me a coffee</a>
+      <button class="solid" id="goalPlant">Plant a flower</button>
+    </div>
+    </div>
+    <div id="goalReceipts" hidden>
+      <p>Every goal this map reaches, I do something real for the pollinators. Here’s the
+        whole list of goals, including the ones we haven’t reached yet.</p>
+      <ul class="receipts" id="receiptRows"></ul>
+      <p class="petalrow"></p>   <!-- filled from FLOWERS; see below -->
+      <div class="row">
+        <a class="ghost btn" id="receiptCoffee" href="https://www.buymeacoffee.com/daiseykat"
+           target="_blank" rel="noopener"><span class="em">☕</span> buy me a coffee</a>
+        <a class="ghost btn icon" id="receiptVenmo" href="https://account.venmo.com/u/daiseykat"
+           target="_blank" rel="noopener" title="Venmo" aria-label="Send a tip on Venmo"><svg
+           viewBox="0.99 3.4 23.35 23.35" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+           ><path d="M21.428 4.4c.77 1.281 1.119 2.601 1.119 4.27 0 5.32-4.541 12.23-8.227 17.08H6.15L2.776 5.563l7.37-.7 1.792 14.362c1.65-2.67 3.815-6.648 3.815-9.52 0-1.594-.273-2.678-.7-3.57z"/></svg></a>
+        <button class="solid" id="receiptPlant">Plant a flower</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="backdrop" id="backdrop"></div>
+  <section class="about" id="aboutSheet" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle">what is this?</h2>
+    <p>With so many fires and wars and crappy things happening around the world, I wanted
+      us all to take a moment and do something beautiful… together. So I built a website
+      where anyone can anonymously plant a seed. 🌱 Every seedling grows into a
+      sprout. 🌿 Every sprout grows into a flower. 🌼</p>
+    <p>It’s literally 2 clicks (a couple extra if you decide to share it) and takes about
+      30 seconds. My goal is to fill this map up with color, love, and good intentions.
+      And my only request is that you think happy thoughts while you’re doing it.</p>
+    <p class="call">Now, plant that seed!<br>Let’s <em>bloom</em> together.</p>
+    <p class="petalrow"></p>   <!-- filled from FLOWERS; see below -->
+    <div class="row">
+      <a class="ghost btn" id="aboutCoffee" href="https://www.buymeacoffee.com/daiseykat"
+         target="_blank" rel="noopener"><span class="em">☕</span> buy me a coffee</a>
+      <a class="ghost btn icon" id="aboutVenmo" href="https://account.venmo.com/u/daiseykat"
+         target="_blank" rel="noopener" title="Venmo" aria-label="Send a tip on Venmo"><svg
+         viewBox="0.99 3.4 23.35 23.35" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+         ><path d="M21.428 4.4c.77 1.281 1.119 2.601 1.119 4.27 0 5.32-4.541 12.23-8.227 17.08H6.15L2.776 5.563l7.37-.7 1.792 14.362c1.65-2.67 3.815-6.648 3.815-9.52 0-1.594-.273-2.678-.7-3.57z"/></svg></a>
+      <button class="solid" id="aboutPlant">Plant a flower</button>
+    </div>
+  </section>
+
+  <section class="share" id="shareSheet" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <h2 id="shareTitle">Your flower is in the ground</h2>
+    <img class="card loading" id="shareCard" alt="A card showing your flower on the world map">
+    <div class="row">
+      <button class="ghost" id="shareLater">Not now</button>
+      <button class="solid" id="shareGo">Share it</button>
+    </div>
+    <div class="picks" id="sharePicks">
+      <button data-to="download">Save image</button>
+      <button data-to="facebook">Facebook</button>
+      <button data-to="x">X</button>
+      <button data-to="email">Email</button>
+      <button data-to="copy">Copy link</button>
+    </div>
+    <p class="tiny" id="shareHint">let's bloom together</p>
+  </section>
+
+  <div class="toast" id="toast"></div>
+  <div class="tip" id="tip"></div>
+  <div class="hint" id="hint">Tap the map to place your flower</div>
+</div>
+
+<script>
+(() => {
+"use strict";
+/* Country outlines, Natural Earth 110m.
+   Built with a SHARED-ARC topology (TopoJSON): a border between two
+   countries is simplified ONCE and both neighbours draw the identical
+   line. The previous data simplified each country separately, so shared
+   borders drifted apart and left 110 sliver-shaped holes of open sea
+   along every inland frontier. Same fix at any density — this one keeps
+   ~78% of the vertices the 110m source contains, for coastlines that
+   actually show the bays. Regenerate with build-world-path.py. */
+const WORLD_PATH = "M3600 1061l-14 5l1 4l13 -4l0 -5Z M3581 1075l-4 -1l-4 3l1 5l5 1l7 -1l1 -6l-3 -3l-3 2Z M2 1060l-2 1l0 5l1 -1l1 -5Z M2139 910l-35 1l4 6l0 6l-3 1l3 10l-10 11l-5 0l3 20l6 6l5 12l21 9l9 2l6 8l3 13l7 -1l12 3l10 -1l3 -3l6 0l11 -4l8 -6l-4 -2l-7 -16l2 -17l-6 -3l-1 -6l5 -12l-14 -10l-1 -6l-38 -21Z M1713 623l-1 0l0 6l-6 0l-3 2l-17 0l-3 8l-3 1l-5 12l-14 11l-3 14l-6 8l-22 1l-1 4l3 -3l39 0l-2 -15l2 -5l10 -1l-1 -25l33 0l0 -15l0 -3Z M572 410l276 0l0 -4l4 0l2 6l3 1l27 6l8 -2l15 3l9 -3l35 14l3 5l5 -1l2 4l4 1l-1 2l10 5l5 17l-10 15l4 4l38 -12l-3 -6l5 -1l19 0l3 -4l16 -10l34 0l1 -3l7 -2l7 -12l8 -7l3 2l7 -2l4 3l0 14l7 6l27 -2l-18 8l1 9l7 1l12 -8l32 -10l12 -6l-6 -4l-1 -7l-10 11l-17 2l-13 -5l-6 -19l9 -6l-9 -5l-15 1l-20 8l-17 13l-8 2l26 -23l13 -4l8 -7l25 -1l22 2l17 -1l12 -9l17 -3l14 -7l-1 -12l-4 -3l-7 -2l-4 -8l-7 -3l-16 -3l-22 -11l4 -7l-32 -33l-6 4l-10 11l-14 6l-8 -6l-9 -2l-3 -12l0 -9l-18 0l-3 -4l-21 -9l-9 2l-27 -4l-7 3l3 15l5 9l-12 11l12 7l7 9l1 7l-6 7l-11 7l-16 4l7 6l5 15l-5 11l-8 3l-15 -10l-7 -11l-3 -10l1 -8l-27 -2l-23 -7l-17 -9l-19 -4l-14 2l-9 -17l-15 -1l1 -12l4 -8l10 -11l13 -8l11 -2l1 -6l8 -4l14 -1l12 -7l15 -18l11 3l14 -1l19 -7l1 -5l-7 -5l8 -6l-1 -5l-13 -5l-29 -2l-1 11l-7 9l-11 7l-9 -7l3 -7l-12 -7l-14 8l1 -10l-19 -2l9 -5l-14 -11l-10 -5l-13 -1l-12 7l-1 11l23 10l-5 10l-8 0l-6 8l0 -9l-16 -4l-9 2l2 6l-31 2l-17 -5l-11 1l-19 -8l-20 1l-6 4l10 4l-11 5l-10 -6l-36 3l-18 -2l14 -5l-13 -5l-24 -1l-39 -8l-12 -1l-4 3l-12 2l-1 -8l-14 7l-16 -9l-7 -1l-3 5l-7 2l-7 -4l-31 7l-15 -1l-21 7l-45 -8l0 94l10 0l10 3l15 11l20 -9l6 5l15 9l17 18l17 7l0 6l-5 5l0 5l12 7l2 8l12 5l-1 6l6 9l18 4l28 14Z M960 275l2 3l7 0l12 -5l0 -2l-14 0l-7 4Z M1002 172l35 0l0 -3l-18 -6l-27 0l-1 4l11 5Z M997 279l2 4l4 1l4 -6l-6 -2l-4 3Z M864 150l-13 -6l-14 2l-5 5l26 3l6 -4Z M862 125l1 -1l-7 -2l-20 0l2 2l24 1Z M832 112l-18 -1l0 4l5 4l8 2l15 -2l2 -3l-12 -4Z M918 156l50 -2l13 2l14 -3l7 -2l-3 -4l-10 -4l-37 0l-16 2l-28 -1l-18 -5l3 -3l-9 -4l-20 0l-11 -3l-20 -1l-4 4l11 4l21 1l10 4l5 11l42 4Z M687 118l-14 1l-8 4l14 3l19 -3l3 -3l-14 -2Z M690 112l-5 0l-10 2l0 2l28 -2l-13 -2Z M1244 387l2 -3l-5 0l-8 3l-7 6l-10 16l-8 6l4 2l-6 4l1 3l30 0l10 2l-7 5l6 0l12 -9l2 2l-2 8l11 1l5 -8l-5 -12l-7 2l3 -7l-10 -4l-4 3l-9 -3l3 -3l-6 -3l-7 4l12 -15Z M961 249l-6 -3l-5 2l-2 -5l-7 0l-5 17l-8 5l13 -1l4 5l24 -10l6 4l15 3l9 -3l-7 -4l-8 1l0 -5l-23 -6Z M1012 176l-19 3l1 -6l-17 -11l-26 5l-9 8l-8 -7l8 -6l-26 3l-10 4l-8 9l3 10l14 0l-10 4l8 4l74 7l18 -2l5 -3l8 4l9 0l11 7l-7 2l21 3l15 5l6 8l-12 10l-4 5l3 3l-39 2l-7 7l9 4l29 -2l0 -3l29 10l-3 3l12 5l21 6l27 4l-1 -4l-25 -14l38 10l3 -7l-6 -10l-28 -13l1 -6l13 -1l16 10l12 4l17 -12l3 -7l-15 0l-15 -9l-15 -3l-24 -6l18 -5l-9 -9l-9 -4l-24 -4l-10 -7l-19 3l-1 -5l-36 -9l-10 3Z M855 159l-10 2l-5 5l0 5l6 8l11 1l11 -8l12 -2l15 -9l-19 -2l-21 0Z M571 139l14 2l44 -6l8 -4l1 -7l-29 1l-38 14Z M473 360l-5 -2l1 8l15 12l4 0l-8 -8l3 -11l-10 1Z M745 107l1 4l12 2l-10 3l23 1l32 4l-11 -9l-47 -5Z M565 415l-4 -6l-10 -4l-9 -8l-26 -5l0 3l3 5l11 2l1 3l9 3l3 4l17 4l5 -1Z M585 156l-34 1l10 6l-20 18l23 6l5 4l26 -5l0 -4l13 -7l37 -10l-21 -7l-39 -2Z M722 142l-7 -9l-11 -1l-9 4l14 9l-17 0l-18 -6l-28 -4l-9 3l-14 10l14 2l45 -2l-21 5l2 3l15 0l25 -5l34 -1l6 -5l-2 -5l-19 2Z M735 169l-10 -1l-9 1l7 10l-5 4l-8 -9l-9 -4l-12 5l-13 -5l-23 3l5 -4l-10 -2l-27 6l-15 11l17 3l16 0l-23 4l5 4l35 -1l20 2l-49 4l12 8l9 -1l13 3l6 5l43 -3l30 -4l36 4l3 -3l-6 -4l16 -1l1 -4l-35 -10l-9 -17l-11 -4Z M796 173l-21 -1l0 3l25 8l7 3l9 1l17 -4l2 -9l-16 -4l10 -5l-3 -3l-18 2l-12 -2l-11 4l11 7Z M734 164l-3 1l15 7l9 -6l-8 -2l-13 0Z M815 133l-1 1l-14 0l-15 3l-11 0l1 7l16 0l0 5l11 2l16 -1l5 -7l0 -6l-8 -4Z M840 94l-7 4l6 5l11 3l19 0l-8 3l-1 3l11 5l39 0l18 -7l14 -3l-12 -4l-8 -6l-33 -4l-13 -6l-23 1l4 2l-10 1l-7 3Z M884 81l2 3l20 7l18 4l58 0l-16 4l-35 -2l4 6l14 4l-3 3l-18 2l-8 4l17 2l13 7l-26 -5l-7 1l5 7l-18 2l1 5l34 2l29 -2l26 3l27 -6l0 -2l-17 0l-2 -2l14 -3l5 -4l25 -6l-8 -5l7 -2l-14 -1l30 -1l27 -4l17 -8l40 -9l-22 0l58 -9l1 -2l-40 -4l-70 -2l-29 1l-36 0l-31 2l-8 6l-11 -3l-12 -1l-15 4l-46 4Z M1048 226l1 -6l-8 -3l-9 2l-4 5l2 5l11 0l7 -3Z M837 205l-19 -6l-16 7l14 4l8 -1l13 3l7 -3l-7 -4Z M1155 401l9 5l18 3l0 -2l-11 -4l-16 -2Z M1160 430l-4 3l3 3l12 4l4 0l5 -4l-17 -2l-3 -4Z M572 410l5 16l-3 3l-5 -9l-15 -4l-1 2l6 13l2 14l-2 18l-4 9l3 8l0 9l-2 8l5 5l2 8l12 12l0 2l8 14l10 10l1 6l21 6l1 3l5 1l6 6l2 5l24 -2l-1 2l38 12l28 0l0 -5l17 0l15 12l5 10l6 3l8 3l6 -8l8 0l7 4l15 19l5 11l15 6l4 -1l-3 -8l0 -7l3 -4l24 -17l15 -3l7 2l9 -1l7 6l7 0l4 -2l4 1l2 -1l-4 -9l12 -2l20 0l13 8l10 -5l4 2l11 13l-3 7l12 20l4 3l1 4l5 1l3 -1l3 -6l0 -11l-4 -16l-8 -15l-2 -7l2 -7l10 -11l11 -7l1 -3l5 -4l5 0l7 -6l10 -3l7 -8l-3 -13l-3 -1l0 -9l-7 -3l7 1l-2 -6l1 -4l2 8l5 4l-2 7l8 -12l0 -4l-4 -7l5 3l1 3l7 -8l2 -7l-3 -1l3 -3l0 2l7 0l14 -3l-3 -2l-15 2l8 -3l29 -4l1 -3l-3 -2l1 3l-4 0l-3 -5l2 -8l5 -6l31 -11l-1 -3l-7 -6l0 -14l-4 -3l-7 2l-3 -2l-8 7l-7 12l-7 2l-1 3l-34 0l-16 10l-3 4l-19 0l-5 1l3 6l-38 12l-4 -4l10 -15l-5 -17l-10 -5l1 -2l-4 -1l-2 -4l-5 1l-3 -5l-35 -14l-9 3l-15 -3l-8 2l-27 -6l-3 -1l-2 -6l-4 0l0 4l-276 0Z M246 699l-5 -2l-2 6l2 6l2 2l9 -6l-6 -6Z M240 692l-6 -2l-1 1l3 3l4 -2Z M232 688l-5 0l0 1l5 0l0 -1Z M220 683l-3 1l2 3l4 0l-3 -4Z M206 678l-2 0l-2 1l3 2l1 -3Z M135 296l-10 2l13 4l6 -1l-1 -4l-8 -1Z M268 320l-15 5l2 5l5 3l19 -9l-5 -3l-6 -1Z M390 203l-26 -5l-13 2l-48 -5l-10 1l-16 -2l1 -2l-17 -1l-4 2l-8 -4l-15 -3l-15 6l-9 -1l-29 6l-10 4l-3 5l-12 5l-18 0l-6 5l14 4l17 9l12 4l8 6l-21 0l1 -5l-8 0l-36 9l13 6l4 4l14 3l15 -2l7 3l3 -3l17 -2l-7 4l5 2l2 4l-7 3l-8 0l-8 4l-15 0l-3 5l-8 5l-4 6l7 4l1 6l15 7l13 -2l6 4l-2 3l1 6l6 0l10 -4l4 5l3 -3l6 5l6 -4l3 2l12 -3l-6 6l-1 7l-10 6l-14 6l-5 4l-12 1l-31 13l1 2l17 -3l28 -9l7 0l12 -4l3 -5l15 -5l3 -4l21 -7l9 -8l-7 -5l14 -7l7 -6l13 -6l3 3l-11 3l-5 10l2 5l37 -8l-2 -7l11 -2l31 9l14 -1l27 6l21 10l12 3l25 1l6 9l12 8l3 9l15 7l5 -5l0 -6l-17 -7l-17 -18l-15 -9l-6 -5l-20 9l-15 -11l-10 -3l-10 0l0 -94Z M83 262l-1 4l2 1l9 -1l12 4l8 -3l-18 -4l-6 1l-6 -2Z M2674 408l-6 -6l-13 1l-4 -4l-7 -2l-5 -6l-5 -2l-15 3l-13 -6l-6 5l-22 -25l-13 -8l4 -3l-25 10l-10 0l1 -5l-13 -4l-10 3l-3 -11l-18 -2l-9 4l-25 4l-5 2l-38 4l-4 3l7 7l-10 3l2 3l-9 4l16 7l-3 5l-14 0l-3 3l-12 -6l-16 1l-11 4l-34 -11l-15 0l-21 11l-1 7l-11 -6l-7 11l2 2l-5 8l8 7l8 0l6 6l-1 5l5 2l21 -6l8 2l10 -1l2 7l-2 9l-8 -1l-9 2l0 7l-10 -1l0 3l6 3l4 9l12 3l2 4l-3 4l1 2l4 -3l12 -2l7 3l7 7l5 0l-1 -37l26 -6l26 12l9 9l29 -2l12 7l-1 10l5 0l2 8l13 1l3 4l3 0l5 -7l19 -9l2 -4l6 -1l17 3l1 -6l6 -2l14 4l35 0l5 4l7 2l-1 -6l7 -3l-9 -17l25 -6l7 -18l20 3l5 -5l1 -10l8 0l8 -7Z M2360 487l11 0l-2 -5l17 -10l14 6l1 8l4 2l10 -1l4 2l5 10l18 12l23 9l0 6l13 3l6 -11l-2 -7l-8 -2l3 -5l8 1l8 -12l14 -3l-2 5l1 3l4 0l8 1l13 -8l-12 -5l-7 3l-8 -4l9 -7l-3 -1l-19 9l-5 7l-3 0l-3 -4l-13 -1l-2 -8l-5 0l1 -10l-12 -7l-29 2l-9 -9l-26 -12l-26 6l1 37Z M3210 926l0 65l16 2l8 -3l-1 -8l14 -6l13 5l6 8l13 12l19 3l2 3l7 -1l1 -3l-11 -4l3 -2l-7 -2l0 -4l-6 0l-6 -11l-9 -6l-2 -7l9 -1l-3 -5l-16 -6l-2 -6l-12 -10l-36 -13Z M3326 937l-4 -5l-13 -7l-2 2l7 3l10 8l4 10l3 -3l-1 -5l-4 -3Z M3313 958l2 -2l5 -1l3 -6l0 -6l-2 -2l-6 1l1 6l-8 7l-6 0l-1 -5l-3 5l-14 -1l-1 3l14 6l5 0l11 -5Z M3348 953l-1 -3l-2 1l2 8l5 6l4 4l3 -1l1 -3l-12 -12Z M3210 926l-11 -2l-16 -7l-9 0l-11 6l-8 11l-11 -6l-4 -20l-16 -4l-5 3l-14 2l4 5l9 2l4 6l15 0l1 3l-7 0l-11 3l8 5l2 8l4 -1l3 -5l15 10l8 0l19 9l5 8l3 11l-7 3l-4 8l13 0l2 -3l10 2l9 8l0 -65Z M3050 989l-10 4l-5 9l1 2l8 -3l7 -7l-1 -5Z M3142 969l5 -7l0 -5l-2 -3l-4 7l1 8Z M2979 859l-20 -2l-4 11l-4 4l-5 14l-8 2l-9 -3l-5 1l-6 5l-6 -1l-7 2l-7 -5l-1 -7l-6 7l-1 9l1 9l5 8l5 3l1 13l15 1l4 5l12 -4l5 3l7 1l4 6l11 -4l1 3l4 -15l1 -10l9 -7l0 -9l3 -7l12 -1l-11 -9l1 -5l-7 -9l6 -9Z M3094 928l-13 0l-2 6l21 0l8 5l-3 -8l-11 -3Z M3069 938l3 -3l-2 -4l-10 1l2 4l7 2Z M3079 878l-3 4l-2 8l3 13l4 6l3 -1l-4 -5l1 -7l5 1l1 -8l-1 -4l-6 -1l-1 -6Z M3029 891l-12 -1l-8 -3l-9 7l-2 4l-6 23l-4 7l3 7l4 0l2 10l-3 9l4 3l6 -2l-1 -26l7 -3l-1 10l7 6l-1 4l2 3l10 -4l-5 8l4 3l6 -3l0 -6l-9 -12l2 -3l-10 -13l9 -4l4 -6l5 2l0 -5l-18 4l-6 4l-9 -9l2 -7l25 -2l10 2l7 -2l8 -10l-1 -2l-10 7l-12 0Z M3003 1003l4 -1l1 -2l-9 -6l-9 2l13 7Z M3013 985l-6 -3l-8 2l0 4l14 1l15 -3l1 -5l-9 4l-7 0Z M2983 984l-4 -3l-3 3l-5 1l-4 5l24 -3l-2 -4l-6 1Z M2885 964l-12 -4l-12 -1l-7 10l9 0l2 5l18 4l4 -2l28 7l20 0l11 5l11 -4l-12 -6l-15 -2l-4 -7l-18 -4l-3 4l-19 -1l-1 -4Z M2844 911l-10 -4l4 -8l-7 -5l-6 -8l-8 -7l-11 0l-31 -31l-22 -3l1 5l18 17l5 8l9 7l7 16l8 9l13 21l12 14l13 8l8 9l11 0l1 -16l2 -12l-5 -7l-7 -1l-5 -12Z M1114 1426l0 23l16 0l6 3l9 0l5 -5l-14 -3l-14 -6l-8 -12Z M1224 1202l24 -23l16 -10l0 -8l-5 -6l-5 2l-2 9l-9 8l-8 1l-21 -4l10 -15l-2 -4l-22 -12l-8 -1l-19 -17l-1 -2l-12 0l-4 8l-6 -7l-13 -3l-8 9l1 3l-3 10l-11 5l0 17l-2 3l3 4l-7 6l-7 10l-3 9l1 9l-6 11l4 17l3 2l0 9l-6 10l0 8l-7 7l0 9l3 10l-6 3l-5 19l2 13l-4 2l2 11l4 4l-3 4l5 2l1 4l-5 2l1 6l-3 13l-5 8l1 5l-3 7l-8 4l1 11l3 3l7 0l0 7l4 6l33 3l5 0l-7 -5l-3 -11l4 -4l9 -4l6 -12l12 -6l4 -9l-10 -2l-10 -7l3 -7l8 -6l9 0l4 -15l8 -6l9 -3l-3 -6l-5 4l-7 -3l-1 -10l4 -3l9 4l11 -2l6 -3l-2 -5l2 -8l-2 -6l11 1l20 -2l15 -5l9 -13l1 -5l-7 -4l2 -7l-13 -9l1 -5l8 -37Z M1114 1426l-7 -1l-10 4l-3 7l-5 5l-36 -13l14 12l23 11l29 5l8 -3l3 -4l-16 0l0 -23Z M1104 1076l-3 5l-5 2l3 31l-8 62l-6 13l1 12l-3 8l3 15l-18 47l-4 1l4 21l-5 6l-6 33l6 2l3 -13l7 3l-5 21l-12 -4l-3 17l-9 8l15 3l-11 8l-4 10l1 17l5 6l-3 6l4 7l23 12l16 3l2 -9l13 -6l9 0l-33 -3l-4 -6l0 -7l-7 0l-3 -3l-1 -11l8 -4l3 -7l-1 -5l5 -8l3 -13l-1 -6l5 -2l-1 -4l-5 -2l3 -4l-4 -4l-2 -11l4 -2l-2 -13l5 -19l6 -3l-3 -10l0 -9l7 -7l0 -8l6 -10l0 -9l-3 -2l-4 -17l6 -11l-1 -9l3 -9l7 -10l7 -6l-3 -4l2 -3l0 -17l11 -5l3 -10l-1 -3l-7 2l-10 -25l4 -10l-6 -4l-1 -7l-5 -7Z M2093 945l0 -12l-3 -5l3 -12l3 -3l3 -19l6 -10l7 -6l-4 -1l0 -12l-8 -7l-3 -4l-13 3l-4 -1l-6 -8l-17 -1l-9 4l-4 -2l-11 5l-5 -1l-4 7l-15 -3l-14 -7l-10 8l0 7l-1 6l-5 12l-3 21l-1 3l-11 10l-4 10l0 8l-14 15l-4 -2l-1 -3l-5 0l-3 4l-3 -1l-4 2l-2 7l-2 1l1 3l11 -2l29 0l6 13l6 9l10 -3l5 2l4 -8l6 -1l1 -2l5 0l-1 4l12 0l2 10l0 12l3 4l0 12l17 -2l4 1l0 3l11 0l4 5l8 1l6 -3l2 5l8 2l7 9l8 1l-1 -11l-3 2l-9 -6l3 -22l-3 -4l3 -7l3 -1l17 -1l-5 -12l-6 -6l-3 -20Z M2216 917l15 -20l35 -26l20 -24l9 -15l15 -38l1 -14l-22 6l0 19l-11 15l-28 30l-13 0l-9 7l-7 1l-2 3l-9 11l0 37l6 8Z M2192 947l4 -4l7 -17l3 -1l3 -4l7 -4l-6 -8l0 -37l9 -11l-7 0l-4 -4l-9 5l-3 4l-15 -2l-12 -8l-7 0l-4 -4l0 -5l-5 -2l-13 13l5 6l5 17l-11 18l0 11l38 21l1 6l14 10Z M2046 818l-7 -4l6 -3l6 -14l7 -1l7 8l3 1l3 -1l7 0l2 2l10 0l0 -2l5 -2l1 -3l4 -2l8 6l6 -1l10 -13l-1 -6l-2 -3l6 0l0 -2l5 0l-1 8l1 7l5 4l3 16l0 -9l3 -10l4 -3l6 -12l6 -5l5 -18l-1 -4l6 -22l3 -3l7 -1l5 -6l-9 -6l-4 -12l-1 -10l2 -2l-3 -10l-119 0l0 20l-11 0l-1 4l1 40l-9 -1l-7 14l2 2l-3 3l1 4l-4 8l4 0l2 9l4 3l0 3l1 4l6 6l-1 11l11 8Z M2038 704l-79 -38l-10 5l2 16l8 9l-6 25l-1 13l-12 9l-5 13l5 4l0 6l6 1l-1 4l4 7l0 13l6 9l-13 0l-2 5l5 5l5 2l4 11l-1 3l8 -1l2 -3l4 3l13 -4l9 -7l-1 -4l13 0l9 -5l7 -11l5 -4l7 -1l0 -3l-4 -3l-2 -9l-4 0l4 -8l-1 -4l3 -3l-2 -2l7 -14l9 1l-1 -40Z M1083 703l-15 -2l-2 3l6 1l0 4l5 4l-4 3l-17 -3l-1 4l6 3l4 -2l18 2l0 -3l-2 -3l2 -2l0 -9Z M1083 720l0 2l3 2l4 -7l3 -1l2 2l5 -2l8 0l5 2l4 -4l-5 -4l-5 0l1 -3l-6 0l-2 -3l-8 -3l-8 0l-1 2l0 9l-2 2l2 3l0 3Z M3600 185l-13 4l2 3l11 0l0 -7Z M2286 482l-11 -12l1 -7l-9 -9l10 -10l9 -2l5 -6l-5 -2l1 -5l-6 -6l-8 0l-8 -7l5 -8l-2 -2l7 -11l11 6l1 -7l21 -11l15 0l34 11l11 -4l16 -1l12 6l3 -3l14 0l3 -5l-16 -7l9 -4l-2 -3l10 -3l-7 -7l4 -3l38 -4l5 -2l25 -4l9 -4l18 2l3 11l10 -3l13 4l-1 5l10 0l25 -10l-4 3l13 8l22 25l6 -5l13 6l15 -3l5 2l5 6l7 2l4 4l13 -1l6 6l4 -1l10 -2l34 -13l9 3l10 0l7 5l25 3l9 -7l-4 -6l11 -10l11 4l21 3l2 8l14 4l22 -3l10 1l16 10l22 2l22 -4l15 -7l11 4l12 -1l12 4l14 -6l0 -5l9 -10l5 -4l0 -5l-5 -3l8 -5l26 -2l23 7l14 21l4 9l17 4l12 7l4 9l15 0l9 -4l16 -3l-9 13l-3 11l-7 10l-12 -2l-9 3l3 9l-2 12l-5 0l0 5l2 2l1 -4l14 -7l6 5l6 0l14 -6l33 -29l4 -7l15 -14l4 -16l1 -12l8 -10l-1 -9l-14 -11l-11 -1l-6 5l-10 -2l-5 -6l-16 -1l71 -43l33 -3l30 1l13 -5l15 2l0 7l37 -3l-8 -7l25 -16l26 -4l8 13l26 -11l6 -9l12 -1l-8 15l-18 8l-35 22l-16 3l0 4l-9 6l-5 14l10 37l4 7l14 -9l3 -11l15 -2l4 -11l17 -6l-4 -4l4 -8l10 -1l1 -14l-11 -2l-1 -4l12 -10l3 -7l14 2l9 -5l5 4l26 -8l14 7l4 -4l30 -14l37 -8l18 2l3 -3l-1 -4l-5 -3l-6 -8l-9 -5l13 1l13 -5l0 -40l-14 -4l-29 -5l-21 1l-31 -3l-5 4l8 7l-12 3l-18 -9l-19 1l-36 -1l-14 2l-12 -3l1 -8l-8 -4l-20 -1l-40 2l-26 -8l-9 -6l-90 -6l-14 4l8 9l-17 -1l-7 3l-19 -4l-17 3l-16 -4l-10 10l-16 -4l-12 -8l6 -4l-5 -6l-16 -6l-37 -1l-1 7l-42 -1l-2 -5l-32 -2l-16 2l-5 3l-5 -7l-9 2l-27 -4l45 -11l2 -5l-8 -4l-22 -5l-29 0l-10 2l-2 -5l-23 -1l14 -3l-17 -3l-24 4l-10 4l-2 5l-19 0l-22 5l-8 -2l-27 1l-3 2l-26 2l-20 5l-11 0l-12 6l8 6l-45 0l-18 3l1 10l9 8l-18 -5l-21 0l-17 4l5 7l-11 -1l4 -10l-5 -6l-5 1l2 7l-18 7l13 8l-8 10l2 5l11 1l-4 7l6 5l-9 5l-3 5l-11 3l-4 3l-11 -1l19 -14l5 -7l-11 -6l2 -14l-3 -7l-7 -3l10 -8l-2 -6l-27 -2l-7 2l-7 9l-18 9l6 11l-4 4l12 1l1 3l10 5l-7 5l-50 -14l-29 -4l-6 4l11 6l-12 6l-11 -6l-15 4l-19 1l-7 3l-12 -1l10 -6l-8 -1l-56 14l-2 6l-16 2l-7 -3l0 -6l12 -1l-5 -5l-28 -4l7 6l-5 6l8 6l-6 7l-9 -3l-9 -1l-23 10l6 7l-8 3l-24 -6l-7 3l6 5l-1 5l-21 -6l-1 -15l-16 -7l7 -2l45 8l16 -3l11 -5l0 -7l-8 -4l-38 -12l-27 -2l-17 -6l-10 3l-25 5l-2 7l16 7l-9 8l11 11l-7 9l9 7l-4 6l15 7l-4 5l-30 19l10 5l-11 5l1 2l-7 6l3 9l-4 3l5 3l4 10l10 3l2 2l5 -1l10 2l1 5l-2 3l10 8l-1 2l7 2l3 2l-4 3l-10 0l5 10l20 -2l6 5l-3 2l1 3l8 1l4 6l12 4l8 -2l6 5l21 3l0 3l-4 5l2 6l-2 3l-9 1l-5 3l-1 4l9 -2l0 3l-14 4l5 4l-8 8l-7 2l8 5l12 4l13 9l1 -2l23 4l15 6l6 -1l10 2l3 4l6 2l3 1l7 6l4 0l8 -6Z M2759 87l-21 3l-26 7l13 2l8 7l17 4l28 2l21 -1l3 -9l-23 -9l-20 -6Z M2854 113l-33 -6l-8 1l-19 13l57 -4l3 -4Z M3215 139l-27 0l-13 2l-5 6l20 7l16 -2l37 0l8 -8l-36 -5Z M3307 149l-43 -4l-3 3l19 4l16 1l11 -4Z M3208 162l-9 4l37 2l-1 -3l-14 -4l-13 1Z M2268 92l-20 2l23 0l-6 4l11 2l39 -7l-15 -2l-15 4l-2 -3l-15 0Z M1997 356l30 1l1 -6l-15 -3l-14 3l-2 5Z M2359 154l-24 9l9 1l-20 8l1 6l-10 2l1 5l18 3l3 4l38 1l-19 -8l-2 -9l31 -19l31 -10l66 -9l7 -3l-7 -4l-20 1l-17 4l-33 1l-56 12l3 5Z M3233 373l-6 -17l-5 2l4 4l-9 5l-1 14l6 9l-1 14l-2 7l0 21l2 8l6 -7l8 6l0 -7l-9 -11l6 -14l15 3l-15 -28l1 -9Z M50 234l1 -6l-51 -18l0 40l6 -4l-5 -5l12 -2l-2 4l5 3l12 -1l10 1l2 5l21 6l9 0l4 -2l1 -9l16 -1l10 -5l-20 -9l-27 -2l3 8l-7 -3Z M0 192l13 -1l11 -4l-23 -3l-1 8Z M1010 632l1 4l11 -2l-1 -2l-11 0Z M1022 630l5 5l-1 5l2 1l2 -7l-8 -4Z M1018 648l-2 6l4 3l2 6l3 -1l0 -5l-4 -9l-3 0Z M1188 1418l5 5l9 -5l4 4l14 -3l2 -3l-8 -5l-6 4l-8 -3l-12 6Z M1951 103l-14 0l-5 -3l-28 3l8 8l20 9l15 3l-9 3l21 6l12 0l5 -8l9 -2l5 -8l25 -4l-45 -11l-15 1l-4 3Z M2111 204l-11 -6l13 -3l-31 -7l-18 2l-19 0l-15 8l-16 -1l-22 5l-44 20l-43 33l-19 10l-27 9l-9 6l3 23l4 11l13 5l14 -2l20 -12l6 6l13 -12l3 -12l-6 -5l-1 -13l7 -10l10 1l3 -4l-3 -4l32 -32l9 0l3 -6l19 2l1 -7l6 0l6 -3l12 6l13 -1l10 3l10 -5l5 -7l15 -4l13 4l-4 7l25 -5Z M2074 99l-45 -6l-10 3l-14 -2l-31 3l11 4l14 1l2 2l29 2l29 -1l15 -6Z M2047 121l-14 -2l-4 -4l-21 2l6 4l-7 2l18 3l22 -5Z M1332 74l-1 4l24 5l-59 -7l-26 5l-11 -3l-31 0l-55 4l5 5l-15 1l-35 7l-8 4l27 3l-4 4l-75 10l-1 4l23 4l42 2l-46 4l29 9l72 0l27 6l0 4l13 4l26 21l-11 9l8 3l10 -1l26 9l-30 -2l-4 5l1 7l12 3l26 -6l-2 8l-4 4l-15 3l-10 12l7 4l-4 7l14 9l2 9l5 7l17 12l7 10l9 5l20 0l15 9l14 -1l10 -18l-4 -8l16 -8l5 -6l0 -7l9 -7l34 -5l22 -7l14 -10l10 -4l41 -4l54 -16l-41 -1l12 -6l-3 -6l20 9l17 -2l-3 -8l-13 -6l-14 -2l5 -3l20 4l0 -4l-13 -7l28 -2l4 -3l-12 -4l22 -1l-13 -9l11 0l-2 -9l-19 -5l17 -3l15 -1l-12 -6l0 -12l20 -13l-23 -1l32 -1l46 -10l-6 -4l-30 -2l-74 7l11 -5l-8 -4l-19 3l-31 -3l-35 1l-5 -2l92 -1l19 -4l-63 -8l-115 0l-13 3l-35 0l-34 6Z M2489 1386l-2 12l16 -1l3 -4l-1 -2l-9 -2l-7 -3Z M3050 989l1 5l22 -10l-3 -1l-11 1l-8 3l-1 2Z M1963 1186l19 31l0 7l-3 2l4 7l1 8l0 -1l5 4l3 1l4 3l5 0l6 -4l19 -5l10 -1l11 2l5 -2l6 1l1 -2l16 -5l7 -4l19 -17l12 -17l9 -6l6 -21l-7 0l-2 5l-6 1l-6 -6l0 -3l3 -7l8 1l1 -14l-7 -21l-18 -2l-14 7l-9 8l-6 10l-6 1l-2 8l-7 2l-8 0l-9 -4l-5 2l-2 5l-10 7l-7 1l-2 -3l1 -6l-9 -11l0 37l-9 5l-5 0l-11 -2l-2 -4l-4 -3l-5 5Z M2090 1190l-5 -4l-4 3l-11 10l7 7l4 -1l2 -3l5 -1l5 -8l-3 -3Z M629 575l16 29l6 3l7 7l0 5l-4 4l-5 0l6 6l9 5l1 -2l12 8l1 13l19 13l3 6l6 -6l-8 -9l-5 0l0 -5l-9 -19l-12 -11l-2 -6l-1 0l-2 -4l-14 -14l-2 -12l1 -4l17 6l-1 4l10 18l10 11l6 0l2 7l11 8l-1 6l1 2l9 4l24 24l7 14l0 3l-2 3l1 3l-3 1l7 11l11 6l4 4l16 4l11 7l42 15l19 -5l8 3l17 14l1 -6l-1 -2l5 -8l12 0l1 -3l-11 -9l5 0l0 -5l19 0l1 -2l2 1l3 -6l2 0l5 2l4 -12l-2 -1l2 -7l6 -5l0 -5l-3 -2l-14 0l-18 5l-5 17l-6 4l-30 8l-4 -5l-11 -2l-13 -18l-7 -18l2 -19l6 -16l-4 1l-15 -6l-5 -11l-15 -19l-7 -4l-8 0l-6 8l-8 -3l-6 -3l-5 -10l-15 -12l-17 0l0 5l-28 0l-38 -12l1 -2l-24 2Z M1224 1202l-8 37l6 6l7 -1l9 5l5 -1l8 2l11 -6l4 -6l-3 -6l5 -5l-6 -7l-18 -11l-4 0l-10 -8l-6 1Z M1266 1238l7 -6l4 -10l16 -12l11 -18l7 -5l4 -15l-1 -6l1 -7l9 -10l11 -8l11 -3l8 -4l15 -4l11 0l2 -6l9 -5l1 -10l10 -13l2 -13l3 -4l4 -22l-1 -19l3 -7l3 -1l14 -20l19 -20l4 -17l-5 -18l-4 -4l-9 0l-7 -3l-13 -11l-15 -8l-15 0l-19 -5l-12 3l2 -6l-5 -5l-29 -10l-8 6l0 -10l-18 -1l-3 -3l8 -8l-1 -7l-5 -2l-8 -23l-4 0l-9 17l-3 4l-5 0l-4 -3l-3 3l-4 -2l-6 -2l-9 0l0 7l-5 -1l-8 0l-12 6l-5 0l-6 -5l-4 -10l2 -8l3 -4l-3 -4l-3 -2l1 -4l-2 -2l-5 0l1 3l-4 4l-18 5l-3 2l-15 -3l-2 0l4 3l1 13l9 1l0 2l-7 3l-1 4l-12 4l-1 3l-8 1l-6 -6l-2 2l-4 -9l-4 3l-19 0l0 6l6 1l-1 4l-7 1l0 7l4 3l2 6l-5 32l-9 0l-21 10l-3 8l1 5l-6 3l0 4l-3 2l4 9l6 6l-2 5l6 0l4 6l9 0l8 -6l0 15l4 1l6 -1l12 0l3 -3l14 -8l13 -1l-1 18l11 9l11 1l4 4l11 5l6 0l6 3l2 13l-2 0l3 12l20 0l-2 6l1 4l6 3l2 6l-4 12l0 6l-3 2l3 5l0 14l10 2l4 -2l7 3l4 16l7 -2l4 2l-3 17l5 -2l5 6l0 8l-16 10l-24 23l6 -1l10 8l4 0l18 11l6 7l-5 5l3 6Z M1105 1010l8 16l-2 3l0 16l-4 5l1 3l-2 4l4 8l-6 11l5 7l1 7l6 4l-4 10l10 25l7 -2l8 -9l13 3l6 7l4 -8l12 0l1 2l4 -17l5 -9l27 -2l9 5l0 3l3 -2l0 -6l4 -12l-2 -6l-6 -3l-1 -4l2 -6l-20 0l-3 -12l2 0l-2 -13l-6 -3l-6 0l-11 -5l-4 -4l-11 -1l-11 -9l1 -18l-13 1l-14 8l-3 3l-12 0Z M1101 943l-5 -5l-3 -1l7 -10l-8 -4l-6 0l-4 -1l-5 2l-8 -1l-6 -10l-14 -12l-3 1l2 7l-3 7l-11 10l-12 4l-7 9l-1 6l-6 5l-4 -5l-8 -1l-1 -3l3 -3l-1 -4l-8 6l-3 7l5 10l-3 4l14 11l35 63l-1 3l4 8l26 18l19 10l1 4l10 5l5 -2l3 -5l6 -11l-4 -8l2 -4l-1 -3l4 -5l0 -16l2 -3l-8 -16l-6 1l-4 -1l0 -15l-8 6l-9 0l-4 -6l-6 0l2 -5l-6 -6l-4 -9l3 -2l0 -4l6 -3l-1 -5l3 -8l21 -10l9 0Z M1131 887l-3 -10l-6 -5l5 -5l-5 -12l1 -7l4 -9l-4 -2l-17 2l-7 -9l-19 0l-4 -4l0 -10l-4 -7l-5 -1l4 -13l9 -11l7 -2l2 -3l-7 -3l-16 12l-8 -1l-1 2l-6 0l-6 5l-2 12l-4 1l-7 7l-6 -1l-1 2l3 6l-2 3l-4 -1l-1 5l4 5l2 9l-2 2l2 9l-2 6l4 3l-8 11l-5 1l-3 3l1 5l-4 1l1 3l12 6l3 4l8 1l3 -1l9 6l3 -1l14 12l6 10l8 1l5 -2l4 1l6 0l8 4l-7 10l3 1l5 5l5 -32l-2 -6l-4 -3l0 -7l7 -1l1 -4l-6 -1l0 -6l19 0l4 -3l4 9l2 -2Z M1026 813l-7 -5l-9 -4l-6 0l-3 3l-15 5l-3 -2l-5 0l0 -2l-3 -4l-4 1l0 4l2 2l-3 7l1 1l1 -2l11 2l2 4l3 1l1 -2l2 6l5 -1l4 -2l-5 -6l1 -2l6 -3l2 -3l5 -1l9 7l-2 2l5 9l1 -5l4 1l2 -3l-3 -6l1 -2Z M975 804l-9 -8l-3 -5l-2 2l-8 -4l-2 1l-7 -2l-1 1l-2 2l2 1l-1 7l1 2l6 3l2 -2l-1 -3l4 5l10 5l-1 4l2 3l5 2l3 -7l-2 -2l0 -4l4 -1Z M963 791l-2 -5l4 -10l0 -12l3 -7l-1 -4l2 -3l-13 4l-5 -2l-9 10l-3 -2l-2 2l-5 0l1 5l-6 3l-3 -1l-1 2l20 18l1 -1l7 2l2 -1l8 4l2 -2Z M969 750l-13 -8l-6 -2l-32 3l-10 6l1 4l-3 3l9 6l6 -1l2 1l-1 4l3 1l2 3l6 -3l-1 -5l5 0l2 -2l3 2l9 -10l5 2l13 -4Z M906 756l-7 7l16 5l6 1l1 -3l1 -4l-2 -1l-6 1l-9 -6Z M878 755l10 6l11 2l7 -7l3 -3l-1 -4l10 -6l-7 -2l-3 0l1 -19l-19 0l0 5l-5 0l11 9l-1 3l-12 0l-5 8l1 2l-1 6Z M909 722l-1 19l3 0l5 -6l3 -18l-2 -2l-2 0l-3 6l-2 -1l-1 2Z M1193 848l-7 -8l3 -2l-1 -5l9 -3l-3 -4l0 -4l8 -6l-4 -2l-5 0l-1 -8l-8 -5l-8 0l-3 -5l8 -3l-24 1l0 2l-6 3l-8 -1l-5 -4l-20 0l0 -3l-7 -5l-7 -1l-3 -7l-4 4l1 4l-12 4l0 8l4 3l-3 8l-4 0l-4 -8l5 -5l0 -6l-3 -4l5 -1l1 -3l-7 2l-9 11l-4 13l5 1l4 7l0 10l4 4l19 0l7 9l17 -2l4 2l-4 9l-1 7l5 12l-5 5l6 5l3 10l6 6l8 -1l1 -3l12 -4l1 -4l7 -3l0 -2l-9 -1l-1 -13l-4 -3l2 0l15 3l3 -2l18 -5l4 -4l-1 -3Z M1235 881l-7 -9l-1 -5l-3 0l-4 -8l1 -7l6 -3l2 -9l-10 -8l-4 0l0 -5l-6 -7l-7 -4l-8 6l0 4l3 4l-9 3l1 5l-3 2l7 8l5 0l2 2l-1 4l3 2l3 4l-3 4l-2 8l4 10l6 5l5 0l12 -6l8 0Z M1255 877l5 -13l-4 -6l-1 -7l5 -9l-10 -2l-8 0l-1 2l-12 -2l-2 9l-6 3l-1 7l4 8l3 0l1 5l7 9l5 1l0 -7l9 0l6 2Z M1283 858l-1 -4l-11 -8l-11 -4l-5 9l1 7l4 6l-5 13l4 2l3 -3l4 3l5 0l3 -4l9 -17Z M1862 405l-5 0l-9 -5l-5 1l-12 -9l-4 0l-2 -3l-9 2l-3 8l-23 8l-9 -5l3 12l-17 -3l-13 2l1 7l15 4l18 16l-2 20l-5 6l4 4l18 4l4 -2l11 5l12 -2l1 -6l15 -3l19 3l9 -6l1 -4l-5 -2l-3 -7l4 -3l-3 -4l0 -3l-3 -4l-5 1l0 -4l8 -6l-1 -2l5 1l3 -2l1 -7l5 -7l-14 -2l-5 -3Z M1887 474l-2 3l3 7l4 2l4 -8l-2 -8l-7 4Z M1046 902l-9 -6l-3 1l-8 -1l-3 -4l-12 -6l-12 6l1 4l-6 13l-3 2l1 9l-2 2l6 5l4 -5l2 5l-5 7l1 4l-3 3l1 3l8 1l4 5l6 -5l1 -6l7 -9l12 -4l11 -10l3 -7l-2 -7Z M1137 715l-8 0l-1 6l14 -1l2 -2l-7 -3Z M1024 715l-6 0l-1 3l11 5l10 -2l-2 -3l-5 -2l-7 -1Z M977 668l-15 4l-12 9l9 0l2 -3l4 0l7 -5l10 1l-4 2l29 8l6 0l2 6l4 3l6 0l4 3l-7 5l28 0l7 -2l1 -2l-7 -4l-8 0l1 -3l-9 -2l-18 -13l-10 1l-4 -4l-9 -3l-17 -1Z M2112 1123l10 -12l5 -8l1 -36l-16 -8l-9 0l0 -4l-8 1l-6 4l-1 4l-3 1l-15 14l-17 -2l9 16l11 11l4 1l3 10l8 1l6 5l18 2Z M2094 1121l-6 -5l-8 -1l-3 -10l-4 -1l-11 -11l-9 -16l-2 0l-15 6l-4 -4l-23 4l0 35l-10 0l0 30l9 11l-1 6l2 3l7 -1l10 -7l2 -5l5 -2l9 4l8 0l7 -2l2 -8l6 -1l6 -10l9 -8l14 -7Z M1999 1148l0 -30l10 0l0 -35l23 -4l4 4l15 -6l-4 -3l-7 -1l-8 2l-18 4l-24 -1l-7 -5l-42 1l-6 -4l-7 -1l-11 4l1 8l8 9l8 19l9 12l1 18l8 32l4 7l7 8l5 -5l4 3l2 4l11 2l5 0l9 -5l0 -37Z M1633 764l11 0l5 -3l4 3l7 -2l2 3l-5 2l-8 -2l-8 4l-9 -1l1 8l12 -2l18 0l12 3l10 -1l-1 -7l-3 -3l-3 -12l-12 -14l-12 -6l-10 2l-5 -1l-4 4l-7 12l-4 2l5 3l4 8Z M1685 776l0 3l5 -1l8 4l11 -5l7 9l-2 6l3 0l0 3l3 3l11 1l2 -3l5 -1l1 4l7 -3l-1 -6l3 -4l0 -3l8 -8l1 -7l3 -3l5 2l4 -2l11 -11l9 -4l6 -1l2 2l7 0l6 -1l4 -3l22 -3l1 -6l6 -7l0 -23l-11 1l-1 -6l-10 -4l-3 -5l-67 -44l-16 0l10 87l2 1l-2 7l-41 0l-1 2l-10 2l-10 -3l-1 6l-4 2l3 12l3 3l1 7Z M1629 690l8 9l-1 5l3 15l-2 9l-2 5l0 6l4 -4l5 1l10 -2l12 6l12 14l4 -2l1 -6l10 3l10 -2l1 -2l41 0l2 -7l-2 -1l-10 -87l16 0l-38 -24l0 15l-33 0l1 25l-10 1l-2 5l2 15l-39 0l-3 3Z M1827 837l0 -22l2 -6l8 -10l-1 -2l2 -4l-2 -10l-8 -5l-3 0l-3 3l-13 9l-1 5l6 7l1 5l2 2l-1 23l3 7l8 -2Z M1949 671l-8 4l-5 -5l-16 -5l-34 19l-29 20l-14 4l0 23l-6 7l-1 6l-22 3l-4 3l-6 1l0 9l6 7l0 4l12 3l0 7l3 -3l3 0l8 5l1 -9l4 -9l3 -2l10 -2l10 4l4 4l5 0l5 -2l12 5l5 -1l6 -4l9 -1l13 4l8 -6l2 0l7 11l2 0l0 -3l3 -1l1 -4l-6 -1l0 -6l-5 -4l5 -13l12 -9l1 -13l6 -25l-8 -9l-2 -16Z M1827 837l16 0l7 7l9 13l8 1l18 -6l7 -16l3 -1l6 -5l4 -1l6 5l6 -4l5 -13l6 -4l8 -21l8 -8l2 -5l-4 -4l-2 0l-7 -11l-2 0l-8 6l-13 -4l-9 1l-6 4l-5 1l-12 -5l-5 2l-5 0l-4 -4l-10 -4l-10 2l-3 2l-4 9l-1 9l2 10l-2 4l1 2l-8 10l-2 6l0 22Z M1945 771l-3 1l0 3l4 4l-2 5l-8 8l-8 21l-6 4l-5 13l-6 4l-6 -5l-4 1l-6 5l-3 1l-7 16l0 3l4 6l5 2l4 6l-2 8l17 0l18 0l12 1l16 5l1 -6l-1 -7l-5 -3l-9 -14l0 -15l8 -12l1 -3l-4 -11l-5 -2l-5 -5l2 -5l13 0l-6 -9l0 -13l-4 -7Z M1809 790l-9 0l0 3l4 5l1 15l2 4l-2 9l1 5l5 10l8 -2l-3 -7l1 -23l-2 -2l-1 -5l-6 -7l1 -5Z M1800 790l-29 0l1 14l2 14l-4 8l-2 11l4 9l-1 4l9 3l31 -12l-5 -10l-1 -5l2 -9l-2 -4l-1 -15l-4 -5l0 -3Z M1720 798l-2 1l-1 3l5 12l-5 3l0 6l-1 0l0 8l-2 4l10 8l-1 13l19 -6l12 -2l17 2l1 -4l-4 -9l2 -11l4 -8l-2 -14l-7 -3l-5 0l-3 3l-11 -8l-7 3l-1 -4l-5 1l-2 3l-11 -1Z M1663 774l0 8l-10 3l-4 5l3 1l2 7l5 3l9 10l8 -9l5 -2l8 0l5 7l1 10l3 -1l4 -1l5 6l-1 4l2 2l3 0l2 -4l3 0l1 0l0 -6l5 -3l-5 -12l1 -3l2 -1l-3 -3l0 -3l-3 0l2 -6l-7 -9l-11 5l-8 -4l-5 1l0 -3l-10 1l-12 -3Z M1633 776l6 9l4 0l6 5l4 -5l10 -3l0 -8l-18 0l-12 2Z M1716 823l-3 0l-2 4l-3 0l-2 -2l1 -4l-5 -6l-4 1l-9 10l-3 6l24 20l13 4l1 -13l-10 -8l2 -4l0 -8Z M1668 811l3 11l5 5l10 5l3 -6l9 -10l-3 1l-1 -10l-5 -7l-8 0l-5 2l-8 9Z M1746 796l11 8l3 -3l5 0l7 3l-1 -14l29 0l9 0l13 -9l0 -7l-12 -3l0 -4l-6 -7l0 -9l-7 0l-2 -2l-6 1l-9 4l-11 11l-4 2l-5 -2l-3 3l-1 7l-8 8l0 3l-3 4l1 6Z M2074 848l-2 -4l-7 -3l-3 -6l-16 -17l-11 -8l1 -11l-6 -6l-1 -4l-7 1l-5 4l-7 11l-9 5l-13 0l1 4l-9 7l-13 4l-4 -3l-2 3l-8 1l-8 12l0 15l9 14l5 3l1 7l5 -9l6 -5l14 2l0 -7l10 -8l14 7l15 3l4 -7l5 1l11 -5l4 2l9 -4l17 1Z M1985 865l-14 -2l-6 5l-5 9l-1 6l-16 -5l-12 -1l-1 5l3 5l7 -1l3 2l-5 12l5 6l0 14l-3 5l-9 -1l-5 -5l-1 5l-10 4l4 6l-8 6l8 10l7 -6l4 4l3 1l3 -4l5 0l1 3l4 2l14 -15l0 -8l4 -10l11 -10l1 -3l3 -21l5 -12l1 -6Z M1913 877l0 12l-18 1l-7 21l6 10l17 19l8 -6l-4 -6l10 -4l1 -5l5 5l9 1l3 -5l0 -14l-5 -6l5 -12l-3 -2l-7 1l-3 -5l1 -5l-18 0Z M1896 877l-3 11l2 2l18 -1l0 -12l-17 0Z M2107 983l-17 1l-3 1l-3 7l3 4l-3 22l9 6l3 -2l1 11l-8 -1l-7 -9l-8 -2l-2 -5l-6 3l-8 -1l-4 -5l-11 0l0 -3l-4 -1l1 20l-21 0l0 32l13 14l8 -2l7 1l4 3l2 0l17 2l15 -14l3 -1l1 -4l6 -4l8 -1l-1 -7l30 -8l-5 -3l3 -9l3 -4l-2 -8l4 -11l-3 -8l-4 -5l-21 -9Z M2128 992l4 5l3 8l-4 11l2 8l-3 4l-3 9l5 3l6 5l3 -1l4 2l-1 16l6 6l3 -7l5 -2l-1 -13l-4 -7l-4 -3l-3 0l-3 -13l3 -8l-3 -13l-6 -8l-9 -2Z M2146 1015l-3 8l3 13l3 0l4 3l4 7l1 13l-5 2l-3 7l-6 -6l1 -16l-4 -2l-3 1l-6 -5l-30 8l1 7l0 4l9 0l16 8l-1 36l-5 8l-10 12l7 21l-1 14l3 9l7 0l1 -5l-2 -1l-1 -4l4 -3l20 -9l5 -4l1 -4l-2 -2l2 -14l-2 0l-2 -8l-5 -8l1 -7l26 -22l21 -9l6 -6l4 -7l3 -7l-2 -5l-1 -34l-2 -5l-8 6l-11 4l-6 0l-3 3l-10 1l-12 -3l-7 1Z M2121 1167l-3 -9l-8 -1l-3 7l0 3l6 6l6 -1l2 -5Z M1930 948l-4 -4l-7 6l3 8l2 -1l2 -7l4 -2Z M1923 961l-1 2l5 6l5 17l-3 6l8 15l0 6l-1 7l-9 11l-5 13l-6 23l1 6l11 -4l7 1l6 4l42 -1l7 5l24 1l18 -4l-13 -14l0 -32l21 0l-1 -20l-17 2l0 -12l-3 -4l0 -12l-2 -10l-12 0l1 -4l-5 0l-1 2l-6 1l-4 8l-5 -2l-10 3l-6 -9l-6 -13l-29 0l-11 2Z M2105 924l-6 -1l-3 6l-6 -1l3 5l0 12l5 0l10 -11l-3 -10Z M2157 573l1 -6l-7 2l-5 16l-3 3l5 14l1 3l5 -20l-5 1l1 -2l2 -2l-2 -1l2 -6l3 1l2 -3Z M2158 567l3 -5l5 -4l-2 -4l-4 0l-9 15l7 -2Z M2295 1025l-3 -5l-3 5l-1 6l-5 7l-4 -1l1 4l-3 5l-14 12l-19 4l-4 12l0 9l5 11l-6 18l-5 1l-1 8l0 7l7 22l14 6l17 -7l23 -69l1 -9l3 -2l1 -4l-2 -8l2 -3l3 6l2 -3l1 -5l-3 -4l-1 -12l-6 -11Z M2154 585l1 -9l-3 -1l-2 6l2 1l-2 2l-1 2l5 -1Z M1633 764l-1 4l9 1l8 -4l8 2l5 -2l-2 -3l-7 2l-4 -3l-5 3l-11 0Z M1895 597l5 -2l0 -9l14 -10l1 -7l-4 -2l-2 -5l-6 0l-2 -5l7 -5l1 -9l-3 -2l0 -5l5 -5l-1 -2l-8 4l0 -5l-7 -1l-11 4l-2 5l2 9l-3 8l-6 6l1 8l15 12l4 18Z M1713 626l38 24l67 44l3 5l10 4l1 6l11 -1l14 -4l29 -20l34 -19l-4 -6l-8 -5l-5 2l-4 -5l0 -5l-6 -7l4 -4l0 -16l2 -9l-4 -13l-4 -18l-15 -12l-1 -8l6 -6l3 -8l-2 -9l2 -5l-21 -2l-10 4l-5 -2l-33 3l-16 7l-11 2l-10 5l4 7l4 16l3 2l-2 4l-13 2l-5 4l-5 1l-1 7l-12 4l-3 5l-19 4l-16 8l0 11l0 3Z M2155 576l-1 9l-5 20l1 1l11 2l6 -7l8 -1l5 -5l-10 -10l22 -7l-4 -12l-20 11l-11 -4l-2 3Z M2316 658l4 12l30 5l2 -2l3 -12l5 -2l-2 -2l1 -6l5 0l-1 -8l-2 -4l-21 20l-14 -1l-8 2l0 -3l-2 1Z M2308 652l3 2l3 0l2 -12l-3 -3l-3 1l-3 5l1 7Z M2280 600l-7 -1l-7 10l9 1l2 5l7 -1l-4 -14Z M2192 578l12 3l15 7l28 20l19 1l7 -10l7 1l6 1l-6 -6l0 -5l-3 0l1 -7l-5 -8l-12 -5l-7 -10l2 -7l6 -4l-1 -6l-7 -3l-6 -12l-5 2l-4 -3l-11 -1l-5 2l-5 6l-5 2l1 8l-4 12l-22 10l4 12Z M2352 673l5 7l-7 20l-30 10l11 23l11 -3l6 0l5 -2l0 -4l4 -3l6 0l3 -7l6 -3l5 0l1 -13l2 -3l5 1l13 -19l0 -2l-3 -2l-8 -9l-13 -3l-6 -3l-4 -7l-5 0l-1 6l2 2l-5 2l-3 12Z M2363 643l2 -6l-1 -1l-3 3l2 4Z M3472 1059l0 3l3 4l3 -1l-6 -6Z M3468 1057l5 0l-2 -8l-5 -3l0 8l2 3Z M2826 778l9 16l8 1l9 -4l10 -1l-4 -6l17 -7l1 -12l-2 -7l-9 -4l-5 7l-8 -4l-9 -1l-13 2l-7 8l3 12Z M2852 757l3 -4l1 -9l-8 -8l-1 -10l-7 -8l-8 -1l-2 3l-6 1l-3 -2l-10 6l-1 -9l3 -11l-7 0l-1 -6l-4 -3l-11 6l-7 1l-5 11l-4 2l15 22l-4 9l-3 2l9 13l1 10l4 9l-10 20l-4 15l1 6l2 -6l10 11l2 5l4 3l2 -1l8 4l1 5l6 -1l3 -4l-5 -5l-6 -2l-5 -5l-6 -18l-7 0l0 -8l8 -23l1 -11l9 0l-2 8l9 0l9 4l-3 -12l7 -8l13 -2l9 1Z M2874 758l2 -10l-3 -7l-7 -7l-15 -21l-12 -6l3 -3l6 -3l-4 -9l-12 0l-10 -17l-5 2l1 11l-5 0l-1 -2l-11 10l4 3l1 6l7 0l-3 11l1 9l10 -6l3 2l6 -1l2 -3l8 1l7 8l1 10l8 8l-1 9l-3 4l8 4l5 -7l9 4Z M2801 696l11 -10l0 -4l-8 2l-12 -5l3 -8l-6 -2l-2 -10l-11 2l1 -12l10 -8l0 -16l-5 -2l-3 -6l-6 0l1 4l-3 2l0 6l-7 -2l-13 7l1 6l-6 8l0 5l-5 8l-8 -2l0 11l-2 3l1 4l-5 3l0 7l-4 -2l1 8l7 8l6 2l-2 3l8 12l2 9l-3 13l12 3l18 -12l4 8l5 25l4 5l-1 11l4 6l-3 7l1 8l10 -20l-4 -9l-1 -10l-9 -13l3 -2l4 -9l-15 -22l4 -2l5 -11l7 -1l11 -6Z M2843 795l8 6l-3 7l4 6l20 -18l20 -13l1 -17l-4 -19l-6 -8l-9 -6l-17 -24l2 -7l8 -9l14 -9l-11 -2l-4 -4l1 -6l-9 -2l-5 -4l-8 6l-18 1l-5 2l10 17l12 0l4 9l-6 3l-3 3l12 6l15 21l7 7l3 7l-2 10l2 7l-1 12l-17 7l4 6l-10 1l-9 4Z M3106 476l-6 -6l-4 6l-15 4l1 5l-9 0l-4 -3l-7 7l-19 12l11 5l-3 6l1 1l-5 6l5 2l1 2l4 -2l5 2l5 -1l4 -5l11 -1l1 -2l-9 -6l1 -6l11 -4l11 -7l0 -7l7 -7l4 1l-2 -2Z M3062 523l7 8l-8 2l5 10l-2 8l1 5l9 -1l8 -4l9 -2l4 -5l0 -12l-3 -6l-9 -12l-1 2l-11 1l-4 5l-5 1Z M2678 407l2 7l9 5l14 4l7 8l-4 12l3 4l26 3l12 6l6 2l5 9l5 6l32 2l13 -2l10 2l15 6l12 0l5 3l11 -5l16 -4l15 0l12 -4l14 -8l-5 -8l6 -6l16 3l10 -5l15 -4l7 -7l7 -3l23 0l1 -3l-9 -7l-8 -4l-8 4l-10 -2l-6 2l-2 -4l12 -18l-12 1l-11 -4l-15 7l-22 4l-22 -2l-16 -10l-10 -1l-22 3l-14 -4l-2 -8l-21 -3l-11 -4l-11 10l4 6l-9 7l-25 -3l-7 -5l-10 0l-9 -3l-34 13l-10 2Z M2773 617l-11 -1l4 -4l-5 -7l-7 5l-8 -3l-21 14l-8 1l4 3l-1 7l-16 -1l-7 2l-9 -4l0 -2l-1 -8l-6 2l0 15l-28 -3l-6 -5l-14 -2l-32 -14l4 -9l6 -5l-24 -13l-2 -11l7 1l0 -5l-4 -5l1 -8l-11 -12l-9 8l-11 2l-16 -2l-5 4l8 15l8 5l-9 6l0 7l-26 31l-12 -1l-11 11l7 4l1 8l5 5l2 8l-22 0l-6 7l11 9l3 3l-4 4l13 12l7 1l14 -6l2 22l7 32l9 14l5 19l8 14l9 24l9 9l4 -3l4 -6l9 -3l-3 -3l4 -8l6 -1l0 -17l4 -9l-3 -21l3 -8l19 -7l0 -4l17 -13l12 -12l14 -7l5 -5l0 -8l19 -2l1 -4l-5 -15l2 -6l-6 -3l2 -4l6 -3l-7 -6l4 -6l8 4l4 0l1 7l25 3l-5 9l-4 0l-3 6l5 5l2 -6l2 0l6 16l5 -3l-1 -4l2 -3l0 -11l8 2l5 -8l0 -5l6 -8l-1 -6l13 -7l7 2l0 -6l3 -2l-1 -4Z M2727 680l-6 -16l-2 0l-2 6l-5 -5l3 -6l4 0l5 -9l-25 -3l-1 -7l-4 0l-8 -4l-4 6l7 6l-6 3l-2 4l6 3l-2 6l5 15l7 2l1 -1l5 2l3 -6l-1 -4l9 0l4 6l6 15l-1 -8l4 2l0 -7Z M2717 622l-4 -2l-13 -3l-5 3l-7 7l0 2l9 4l7 -2l16 1l1 -7l-4 -3Z M2681 621l-23 -3l-16 -6l-3 -5l-6 -2l-10 -6l-8 -3l-4 2l-6 5l-4 9l32 14l14 2l6 5l28 3l0 -15Z M2578 545l-16 -4l-3 -8l-7 -4l-34 6l-5 4l3 9l-5 5l1 4l-3 3l-10 0l4 6l-6 3l-4 6l0 6l-4 3l-11 0l-1 3l-8 0l-5 6l-1 8l-13 4l-6 -1l-3 3l-5 -2l-11 2l-16 -5l9 11l9 4l1 9l4 2l1 4l-14 6l-4 11l49 -3l7 7l3 8l8 2l6 -7l22 0l-2 -8l-5 -5l-1 -8l-7 -4l11 -11l12 1l26 -31l0 -7l9 -6l-8 -5l-8 -15l5 -4l16 2l11 -2l9 -8Z M2465 526l-8 -3l-1 4l-9 2l-2 8l-13 4l-2 5l-8 1l-10 -4l-7 20l5 2l-5 5l4 15l8 1l1 7l-9 9l16 5l11 -2l5 2l3 -3l6 1l13 -4l1 -8l5 -6l8 0l1 -3l11 0l4 -3l0 -6l4 -6l6 -3l-4 -6l10 0l3 -3l-1 -4l5 -5l-3 -9l5 -4l34 -6l-2 -3l-17 -1l-15 8l-4 -4l1 -8l-3 -1l1 -3l-5 -2l-4 4l-3 5l-6 0l-3 4l-3 -1l-8 3l-3 -1l-13 -3Z M2478 529l3 1l8 -3l3 1l3 -4l6 0l3 -5l4 -4l5 2l-1 3l3 1l-1 8l4 4l15 -8l17 1l-1 -10l-6 -2l-4 1l-2 -9l-19 1l-13 -3l-10 1l1 -6l10 2l4 -3l-4 0l-1 -3l2 -5l-14 3l-8 12l-8 -1l-3 5l8 2l2 7l-6 11Z M2510 477l3 1l-9 7l8 4l7 -3l12 5l-13 8l-8 -1l-4 3l-10 -2l-1 6l10 -1l13 3l19 -1l3 -3l-2 -2l10 -5l7 -2l10 2l4 -7l13 -1l3 -4l16 -5l2 -2l-7 -2l-5 -4l-35 0l-14 -4l-6 2l-1 6l-17 -3l-6 1l-2 4Z M2325 482l3 7l1 -8l8 -2l3 5l7 6l-8 4l-10 -3l-2 9l7 0l-3 7l8 3l-2 11l2 7l9 -2l7 -6l18 0l11 5l8 1l12 9l7 0l1 8l10 4l8 -1l2 -5l13 -4l2 -8l9 -2l1 -4l8 3l0 -6l-23 -9l-18 -12l-5 -10l-4 -2l-10 1l-4 -2l-1 -8l-14 -6l-17 10l2 5l-11 0l-5 0l-7 -7l-7 -3l-12 2l-4 3Z M2286 601l3 -4l7 3l5 -1l14 22l10 3l10 8l12 3l18 -6l5 1l4 13l41 6l4 -11l14 -6l-1 -4l-4 -2l-1 -9l-9 -4l-9 -11l9 -9l-1 -7l-8 -1l-4 -15l5 -5l-5 -2l7 -20l-1 -8l-7 0l-12 -9l-8 -1l-11 -5l-18 0l-7 6l-9 2l-1 2l-15 3l-15 -2l-7 -5l-9 -2l-3 -7l-3 0l-6 -5l4 -5l-3 -3l-16 8l-4 1l-6 -2l-7 -8l-7 3l3 11l-2 3l6 8l6 12l7 3l1 6l-6 4l-2 7l7 10l12 5l5 8l-1 7l3 0l0 5l6 6Z M2157 573l11 4l20 -11l22 -10l4 -12l-1 -8l5 -2l5 -6l-16 1l-12 4l-13 -2l-11 3l-4 -2l0 5l-6 5l-2 4l1 8l4 0l2 4l-5 4l-3 5l-1 6Z M2265 512l0 -7l-9 -4l3 -3l-5 -4l2 -2l-6 -4l-14 1l2 4l-1 4l11 6l9 2l4 8l4 -1Z M1910 311l16 26l3 9l12 0l6 -8l12 1l5 -9l4 -17l11 -3l9 -11l-10 -5l-7 -7l7 -14l36 -17l-2 -6l10 -7l17 -3l-3 -4l-1 -15l-29 -12l-6 0l-1 7l-19 -2l-3 6l-9 0l-32 32l3 4l-3 4l-10 -1l-7 10l1 13l6 5l-3 12l-13 12Z M2082 338l-17 6l1 4l-8 4l-3 5l-10 4l-10 0l3 12l-6 2l3 5l0 4l18 -3l53 6l0 -5l3 -2l9 -1l-5 -10l10 0l4 -3l-3 -2l-7 -2l1 -2l-10 -8l2 -3l-1 -5l-10 -2l-5 1l-2 -2l-10 -3Z M2182 429l1 -4l5 -3l9 -1l2 -3l-2 -6l4 -5l0 -3l-21 -3l-6 -5l-8 2l-12 -4l-4 -6l-8 -1l-1 -3l3 -2l-6 -5l-20 2l-9 1l-3 2l0 5l-53 -6l-18 3l5 9l-1 3l-5 1l-9 8l3 5l-2 -1l-5 7l5 2l1 3l4 -2l13 1l5 3l17 -5l9 -3l12 4l4 3l0 3l3 2l2 4l3 2l-1 2l2 1l-2 1l-9 -1l0 1l-7 8l14 2l11 -13l10 -1l0 4l16 2l3 2l-11 6l10 3l-2 4l6 2l13 -5l11 -2l2 -4l-10 1l-5 -3l0 -6l8 -3l10 -1l6 -3l8 -1Z M2035 361l-3 -3l-5 -1l-30 -1l-10 0l-1 -3l-10 -2l-35 11l3 6l-3 2l3 4l3 5l-1 4l4 6l5 3l7 1l0 3l5 2l2 -3l7 1l0 4l8 0l5 5l4 -1l5 4l6 -2l12 -1l10 4l2 1l-3 -5l9 -8l5 -1l1 -3l-5 -9l0 -4l-3 -5l6 -2l-3 -12Z M1970 419l0 -5l-17 -4l-10 4l-7 -3l-4 5l-3 1l0 8l-8 -2l-16 1l-1 3l-5 -3l-3 1l-1 4l9 2l6 1l2 -1l10 -2l2 3l14 3l8 1l16 -5l3 -6l-2 -2l6 0l1 -4Z M2021 416l-2 1l-11 -3l-6 3l-23 5l-9 -3l-1 4l-6 0l2 2l-3 6l4 4l10 5l9 2l3 -1l8 -3l6 1l8 -2l11 -14l6 -2l-1 -3l-5 -2Z M2066 418l3 1l12 13l0 9l1 4l7 -8l0 -1l9 1l2 -1l-2 -1l1 -2l-3 -2l-2 -4l-3 -2l0 -3l-4 -3l-12 -4l-9 3Z M2082 445l-1 -4l0 -9l-12 -13l-3 -1l-17 5l-5 -3l-13 -1l-4 2l-6 2l-11 14l-8 2l6 4l1 3l6 2l1 4l5 3l4 -2l2 1l-2 2l2 2l2 4l27 1l16 -5l14 5l2 -12l3 1l5 -2l0 -3l-14 -2Z M2065 344l-10 -5l-5 -1l-1 -2l-27 1l-11 3l2 8l15 3l-1 6l5 1l3 3l10 0l10 -4l3 -5l8 -4l-1 -4Z M2073 325l-8 0l-13 -5l-9 2l-2 8l-8 0l-8 -8l-9 4l-5 6l0 8l11 -3l27 -1l1 2l5 1l10 5l17 -6l-4 -10l-5 -3Z M2080 305l-21 -1l-26 4l1 6l7 3l3 -1l-1 6l9 -2l13 5l8 0l4 -3l-3 -9l7 -6l-1 -2Z M1941 362l-16 -7l-16 5l1 -4l-11 -2l0 -4l-6 2l-8 -2l3 10l-7 5l-2 -2l-8 0l-2 2l2 4l-3 9l-2 3l-6 0l2 11l-2 7l2 2l0 4l5 3l14 2l-5 7l-1 7l8 0l2 -2l11 3l3 -1l5 3l1 -3l16 -1l8 2l0 -8l3 -1l4 -5l-11 -6l-3 -8l21 -8l7 0l-4 -6l1 -4l-3 -5l-3 -4l3 -2l-3 -6Z M2027 458l-3 2l1 4l5 4l-4 3l-2 6l5 3l1 7l7 0l8 -3l7 4l9 -1l0 -5l10 -3l9 1l-3 -6l3 -7l6 -4l-14 -5l-16 5l-27 -1l-2 -4Z M2063 547l-6 1l1 -2l-16 0l-5 -3l-2 4l12 2l0 2l15 -1l1 -3Z M2030 487l-20 5l0 2l-3 2l-1 3l-4 5l9 13l6 15l8 4l7 0l-4 -9l6 -1l-3 -5l9 2l0 -5l-10 -8l4 -2l-6 -5l-2 -6l2 -2l5 5l6 0l5 -1l-7 -6l12 -2l12 1l2 -1l3 -7l-5 -2l0 5l-9 1l-7 -4l-8 3l-7 0Z M2248 528l-6 -8l2 -3l-3 -11l7 -3l-11 -6l1 -4l-2 -4l-10 -5l-10 1l-12 5l-21 1l-31 -11l-17 0l-12 3l-12 6l-19 -1l-4 7l-15 1l-11 9l6 5l-5 8l7 5l6 10l11 0l10 6l7 -2l2 -4l11 1l8 5l15 -1l7 -6l9 2l6 -1l-4 4l3 5l6 -5l0 -5l4 2l11 -3l13 2l12 -4l16 -1l5 -2l11 1l4 3l5 -2Z M2061 482l5 2l-3 7l-2 1l3 6l12 -8l12 -1l2 -2l-9 -3l-1 -4l-9 -1l-10 3Z M2010 492l-4 -3l-1 -4l1 -4l-1 -3l-4 -4l-3 1l-1 -2l-4 5l1 3l1 2l-2 10l1 4l8 7l4 -5l1 -3l3 -2l0 -2Z M1966 435l-8 3l-1 4l-4 1l0 2l-7 -1l-2 1l-7 0l0 4l3 3l3 -4l6 1l0 4l5 4l-2 1l8 7l25 10l1 -1l-9 -4l-19 -18l2 -4l3 2l2 -2l5 0l16 1l4 2l4 -3l-6 -7l-3 1l-9 -2l-10 -5Z M1896 425l-11 -3l-2 2l-8 0l-3 2l-5 -1l1 2l-8 6l0 4l5 -1l3 4l5 2l5 0l5 -4l2 2l5 0l2 -4l7 1l5 -2l0 -4l-9 -2l1 -4Z M1860 399l-2 0l-1 6l5 0l0 -4l-2 -2Z M1862 392l-12 -7l-10 2l-7 0l-8 2l2 3l4 0l12 9l5 -1l9 5l1 -6l2 0l2 -7Z M1869 365l-8 0l-14 4l-9 15l-5 3l7 0l10 -2l12 7l-2 -11l6 0l2 -3l3 -9l-2 -4Z M1710 481l2 11l-2 10l-4 4l-1 7l2 3l5 1l-1 14l5 -1l5 2l4 -3l0 -3l5 -7l-4 -3l3 -6l-4 -6l4 -1l2 -14l5 -3l-3 -5l-13 1l-3 -5l-7 4Z M1725 529l10 2l6 9l5 1l10 -8l23 0l7 -7l7 -2l2 -7l6 -4l-4 -6l11 -17l13 -2l9 -7l0 -6l-12 2l-11 -5l-4 2l-18 -4l-4 -4l-24 0l-37 -3l-14 7l4 4l0 7l7 -4l3 5l13 -1l3 5l-5 3l-2 14l-4 1l4 6l-3 6l4 3l-5 7l0 3Z M1738 361l-14 -2l2 -5l-2 -5l-21 12l5 10l-8 11l14 1l18 -6l8 -9l-2 -7Z M3458 1111l-13 -10l-5 0l2 3l13 13l12 7l4 -2l-13 -11Z M3421 1005l-8 -3l4 6l7 0l-3 -3Z M3417 996l-8 -13l-3 0l2 6l7 9l2 -2Z M3409 999l-5 -5l-7 -2l-1 4l2 2l11 1Z M3396 980l-12 -7l-2 1l17 11l-3 -5Z M3371 970l-6 -4l0 2l4 4l6 1l-4 -3Z M3569 1301l1 -2l-1 -5l3 -3l8 1l5 -15l-5 -1l-6 4l-14 -4l-2 -8l-4 -3l-1 7l-7 -10l-3 -9l-7 -3l-6 -5l-4 0l5 7l12 13l4 9l-1 14l-7 3l-1 4l11 4l3 6l-5 8l5 4l8 -4l9 -12Z M3497 1336l-14 5l-13 10l-5 8l2 3l11 1l6 3l9 0l13 -7l9 -17l8 -3l8 0l-4 -5l15 -16l0 -5l-2 -4l-8 4l-4 -8l-7 5l-2 5l-3 3l-5 7l-14 11Z M3277 1308l-13 3l-17 -4l0 5l6 8l1 7l6 8l9 1l7 -7l3 3l1 -8l4 -3l-1 -12l-6 -1Z M3061 1222l10 1l24 -7l18 -1l30 11l-2 2l11 11l0 6l8 4l4 -8l6 -3l8 -9l1 7l-4 5l-1 6l-6 6l9 -2l5 -7l2 7l-3 5l10 1l5 4l4 13l6 6l30 8l9 -7l5 -2l-1 5l14 6l11 -8l9 -4l11 0l6 -4l3 -17l14 -27l8 -4l4 -10l7 -35l-5 -8l0 -12l-2 -8l-20 -18l-2 -11l-2 2l-4 -5l-4 2l-4 -10l-6 -7l1 -2l-24 -14l-3 -7l1 -5l-3 -9l-3 -1l-1 -5l-2 -9l1 -4l-8 -8l-7 3l-3 -7l-1 -10l-3 -5l-1 -4l-2 -1l-1 -6l-3 -5l-4 3l-4 14l1 3l-3 10l2 13l-4 14l-4 10l-7 3l-9 -3l-2 -3l-8 -3l-28 -18l-1 -3l7 -10l-1 -4l3 0l7 -9l-5 -5l-12 3l-6 -3l-3 1l-8 -2l-12 -7l-6 2l8 3l0 5l-9 2l-5 -1l-6 3l-4 6l1 3l-4 2l-5 8l2 6l-12 -1l-13 -11l-10 3l0 2l-4 -1l0 3l-5 2l-8 9l-1 7l-5 -2l-3 5l4 5l-5 2l-4 -9l-7 9l-1 9l-13 15l-16 3l-19 7l-7 0l-21 11l-4 7l-1 -7l-4 7l1 6l-4 13l8 14l0 5l-8 -7l4 9l-5 -4l7 12l2 8l4 4l4 10l0 5l8 22l-1 11l-7 3l0 6l16 8l14 1l10 -6l3 0l6 -5l14 -2l9 2l15 -1l5 -9l19 -8Z M2618 825l-10 -18l-7 -5l-4 16l2 14l4 8l13 -5l2 -10Z M2895 718l8 -5l3 -6l4 -4l-2 -4l-17 3l-5 4l1 9l8 3Z M2603 477l-2 2l-16 5l-3 4l-13 1l-4 7l-10 -2l-7 2l-10 5l2 2l-3 3l2 9l4 -1l6 2l1 10l2 3l7 4l3 8l16 4l11 12l-1 8l4 5l0 5l-7 -1l2 11l24 13l4 -2l8 3l10 6l6 2l3 5l16 6l23 3l6 -2l1 8l7 -7l5 -3l13 3l4 2l8 -1l21 -14l8 3l7 -5l5 7l-4 4l11 1l6 0l3 6l5 2l0 16l-10 8l-1 12l11 -2l2 10l6 2l-3 8l12 5l8 -2l0 4l1 2l5 0l-1 -11l5 -2l5 -2l18 -1l8 -6l5 4l9 2l-1 6l4 4l11 2l4 -1l14 3l-3 4l3 7l5 0l4 -11l10 -2l14 -5l6 -4l4 3l6 -5l11 -1l28 -17l24 -36l6 -1l4 -16l-6 -3l-2 -6l6 -2l0 -8l-13 -17l-4 -10l-10 -5l5 -7l9 -5l5 -6l14 -2l-1 -6l-7 0l-9 -4l-11 7l-8 -2l0 -5l-8 -2l-6 -6l5 -5l10 -1l6 -6l20 -10l6 5l-8 6l2 4l-5 5l10 -3l8 -4l14 -3l19 -12l7 -7l4 3l9 0l-1 -5l15 -4l4 -6l6 6l0 -5l5 0l2 -12l-3 -9l9 -3l12 2l7 -10l3 -11l9 -13l-16 3l-9 4l-15 0l-4 -9l-12 -7l-17 -4l-4 -9l-14 -21l-23 -7l-26 2l-8 5l5 3l0 5l-5 4l-9 10l0 5l-14 6l-12 -4l-12 18l2 4l6 -2l10 2l8 -4l8 4l9 7l-1 3l-23 0l-7 3l-7 7l-15 4l-10 5l-16 -3l-6 6l5 8l-14 8l-12 4l-15 0l-16 4l-11 5l-5 -3l-12 0l-15 -6l-10 -2l-13 2l-32 -2l-5 -6l-5 -9l-6 -2l-12 -6l-26 -3l-3 -4l4 -12l-7 -8l-14 -4l-9 -5l-2 -7l-4 1l-8 7l-8 0l-1 10l-5 5l-20 -3l-7 18l-25 6l9 17l-7 3l1 6Z M3018 656l2 -6l-5 -3l-8 8l-6 9l1 8l5 8l5 -8l6 -16Z M1904 431l0 4l-5 2l-7 -1l-2 4l-5 0l-2 -2l-5 4l-5 0l-5 -2l0 3l3 4l-4 3l3 7l5 2l-1 4l15 -7l13 5l3 10l7 5l17 11l7 1l18 12l7 10l-2 2l-2 9l4 -1l5 -8l5 -1l1 -5l-8 -4l5 -6l8 1l6 5l2 -4l-10 -7l-16 -6l3 -2l-3 -3l-8 0l-11 -8l-5 -8l-9 -5l-3 -5l0 -8l8 -3l8 1l-2 -4l1 -5l-14 -3l-2 -3l-10 2l-2 1l-6 -1Z M1948 519l-22 0l-2 5l27 10l2 -5l-1 -3l3 -8l-7 1Z M1887 491l-5 -1l2 6l0 12l4 3l4 -3l5 0l1 -13l-6 -7l-5 3Z M1899 350l-3 -5l8 -7l3 1l2 -4l-5 -1l-1 -3l2 -3l1 -5l-12 5l-9 1l-2 3l-2 3l0 10l4 5l8 2l6 -2Z M1924 339l-15 3l1 4l11 6l6 -8l-3 -5Z M1738 361l5 -7l-10 -6l-9 1l2 5l-2 5l14 2Z M1769 366l-15 -1l-2 7l6 5l-11 3l3 4l16 2l-9 2l-15 10l6 2l7 -3l9 1l6 -5l5 2l17 -3l14 0l8 -5l-3 -5l5 -3l1 -6l-12 -2l-9 -16l-7 -1l-10 -13l-10 -1l9 -9l2 -8l-21 1l11 -10l-20 0l-8 8l-3 10l5 5l0 10l6 -5l3 3l-4 4l3 3l12 2l7 6l-2 6Z M1655 235l-17 0l-16 5l-13 -3l-15 6l-15 -7l-16 1l-6 7l21 2l0 3l-18 2l22 5l-10 4l41 5l38 -9l13 -7l-11 -7l2 -7Z M2264 481l-3 2l5 5l-1 1l-13 -3l-2 2l6 4l-2 2l5 4l-3 3l9 4l0 7l16 -8l3 3l-4 5l6 5l3 0l0 -5l3 -2l4 -12l8 -1l-3 -2l-5 -1l-10 -12l-8 6l-4 0l-7 -6l-3 -1Z M2261 513l-4 -8l-9 -2l7 8l6 2Z M2200 466l15 8l2 6l-1 5l10 -1l10 5l14 -1l2 -2l13 3l1 -1l-5 -5l3 -2l-6 -2l-3 -4l-10 -2l-6 1l-15 -6l-23 -4l-1 2Z M3008 773l5 5l2 -9l-3 -3l-9 -1l5 8Z M3026 800l-2 3l6 7l10 -13l1 -9l-8 9l2 -6l-6 0l-1 6l-2 3Z M3064 816l-2 -9l-8 -5l1 8l-7 0l-2 5l-8 3l-3 -5l-12 7l-4 8l2 3l7 -6l5 1l3 -4l6 4l-3 5l3 7l12 6l3 -4l-3 -8l4 -5l4 10l3 -9l-1 -12Z M2985 807l12 -13l-2 -8l-5 10l-18 20l13 -9Z M3023 718l-1 -3l-3 3l-6 -3l-6 0l-3 9l-1 16l-4 -4l0 10l7 10l1 -4l3 3l-3 2l-1 4l5 3l9 -2l7 6l2 -4l4 6l8 5l1 -5l-3 -2l1 -6l-13 -5l-10 0l-2 -8l2 -8l6 -4l2 -8l-3 -7l1 -4Z M3020 786l0 10l11 -8l0 -4l-6 0l-6 -3l1 5Z M3055 778l-3 -3l-9 -1l6 8l0 4l-6 -1l2 6l3 1l0 7l5 -3l-3 -9l8 3l-3 -12Z M2801 835l2 5l-1 7l4 5l1 9l6 6l1 5l21 16l7 -1l-3 -12l-4 -3l-1 -21l-4 -6l-9 -7l-3 4l-6 1l-1 -5l-8 -4l-2 1Z M2979 859l7 -4l-2 -5l7 0l1 -4l-15 -6l-1 -4l-5 -5l-4 0l-5 8l-7 7l-2 11l-4 0l-2 3l-5 -5l-12 14l-16 4l-2 8l-8 2l-7 -3l1 7l7 5l7 -2l6 1l6 -5l5 -1l9 3l8 -2l5 -14l4 -4l4 -11l20 2Z M2955 846l-13 9l5 5l2 -3l4 0l2 -11Z M1938 435l-1 5l2 4l-2 1l7 0l2 -1l7 1l0 -2l4 -1l1 -4l8 -3l-4 -4l-16 5l-8 -1Z M2086 209l4 -7l-13 -4l-15 4l-5 7l-10 5l-10 -3l-13 1l-12 -6l-6 3l29 12l1 15l3 4l14 5l1 4l-30 13l-9 6l-4 6l4 9l-2 10l10 3l6 6l34 -6l18 -1l30 -19l4 -5l-15 -7l4 -6l-9 -7l7 -9l-11 -11l9 -8l-16 -7l2 -7Z M2026 409l-10 -4l-12 1l-6 2l-5 -4l-4 1l-7 2l-3 4l-8 1l-1 2l0 5l9 3l23 -5l6 -3l11 3l2 -1l5 -7Z M1950 389l-7 0l-21 8l3 8l11 6l7 3l10 -4l17 4l1 -2l8 -1l3 -4l7 -2l-5 -5l-8 0l0 -4l-7 -1l-2 3l-5 -2l0 -3l-7 -1l-5 -3Z M2164 756l12 2l3 -8l6 5l6 -2l2 2l7 0l9 4l15 16l4 0l3 -2l-19 -18l-19 -14l-9 -21l-5 6l-7 1l-3 3l-6 22l1 4Z M3219 508l0 -8l-5 -14l-11 2l-4 6l2 12l-7 12l-20 14l-7 -5l-10 18l-11 -2l-20 3l-7 7l-10 5l-5 6l-10 3l4 7l6 3l-2 9l5 4l6 -5l7 -16l-10 -8l12 0l11 -5l18 -2l0 8l7 3l14 -11l18 -1l13 -4l5 -7l-2 -5l4 -8l0 -11l9 -10Z M3246 460l-15 -5l-11 -11l-6 22l-11 1l-5 7l2 10l11 0l5 -11l16 7l9 -10l14 -3l-2 -11l-7 4Z M3124 565l0 5l6 3l3 -6l5 -2l4 3l6 -6l-2 -3l-7 -3l-4 5l-6 -2l-5 6Z M1218 1102l0 -3l-9 -5l-27 2l-5 9l-4 17l19 17l8 1l22 12l2 4l-10 15l21 4l8 -1l9 -8l2 -9l3 -17l-4 -2l-7 2l-4 -16l-7 -3l-4 2l-10 -2l0 -14l-3 -5Z M2320 710l-29 4l-9 4l-7 11l-5 2l-3 -4l-15 -1l-14 1l-4 -3l-3 5l1 4l-4 4l0 10l-2 1l7 14l-1 6l3 6l7 0l8 -1l6 -6l18 -3l5 -4l8 0l9 -7l26 -9l2 -8l7 -3l-11 -23Z M2150 606l-4 13l5 0l18 25l6 13l10 6l6 11l0 13l7 10l4 1l7 7l3 8l6 9l5 3l5 12l4 -4l-1 -4l3 -5l4 3l14 -1l15 1l3 4l5 -2l7 -11l9 -4l29 -4l30 -10l7 -20l-5 -7l-2 2l-30 -5l-4 -12l-2 -4l-3 0l-3 -2l-7 -11l1 -8l-14 -10l-4 -9l-7 1l-2 -5l-9 -1l-19 -1l-28 -20l-15 -7l-12 -3l-22 7l10 10l-5 5l-8 1l-6 7l-11 -2Z M2127 549l13 0l-1 -1l7 -5l-9 3l-8 0l-2 3Z M2127 549l-4 0l2 4l5 1l10 -5l-13 0Z M1778 548l-14 -2l-10 1l-6 -5l-7 0l-10 17l-18 9l-6 6l-5 14l2 13l-21 18l-9 1l-5 4l-7 10l-6 3l-4 7l-3 11l-9 8l-3 7l0 3l-7 8l0 5l22 -1l6 -8l3 -14l14 -11l5 -12l3 -1l3 -8l17 0l3 -2l6 0l0 -6l1 0l0 -11l16 -8l19 -4l3 -5l12 -4l1 -7l5 -1l5 -4l13 -2l2 -4l-3 -2l-4 -16l-4 -7Z M2169 680l-14 -11l0 -7l2 -1l-16 -22l-18 -37l1 -1l7 15l8 8l3 -2l7 -17l-1 -3l-5 -14l-5 2l-16 -3l-2 4l-3 -5l-7 -2l-9 1l-12 6l-24 -7l-13 0l-4 5l2 4l-3 7l3 8l0 72l119 0Z M2050 680l0 -72l-3 -8l3 -7l-2 -4l4 -5l-3 -3l-17 -3l-3 -4l-14 -2l-6 1l-8 5l-3 4l3 8l-10 7l-11 -5l-23 -6l-5 -9l-13 -4l-12 -1l-12 -3l-1 7l-14 10l0 9l-5 2l4 13l-2 9l0 16l-4 4l6 7l0 5l4 5l5 -2l8 5l4 6l16 5l5 5l8 -4l10 -5l79 38l1 -4l11 0l0 -20Z M2278 820l-9 0l-32 -12l-11 -14l2 -3l-2 -2l-8 0l-1 -5l7 -9l-15 -16l-9 -4l-7 0l-2 -2l-6 2l-6 -5l-3 8l-12 -2l-5 18l-6 5l-6 12l-4 3l-3 10l0 9l-2 3l-5 0l-3 6l6 1l5 5l2 4l4 2l6 11l5 2l0 5l4 4l7 0l12 8l15 2l3 -4l9 -5l4 4l7 0l2 -3l7 -1l9 -7l13 0l28 -30Z M2224 775l-7 9l1 5l8 0l2 2l3 -6l-4 -2l6 -3l0 -4l-2 -3l-3 2l-4 0Z M2289 786l-23 6l-25 4l-10 -11l-3 6l-2 3l11 14l32 12l9 0l11 -15l0 -19Z M2139 910l0 -11l11 -18l-5 -17l-5 -6l-6 4l-15 2l-7 -2l-4 3l0 12l4 1l-7 6l-6 10l-3 19l2 1l6 -3l35 -1Z M2104 911l-6 3l-2 -1l-3 3l-3 12l6 1l3 -6l6 1l3 -1l0 -6l-4 -6Z M1986 474l1 -6l5 -3l3 -1l1 -4l-5 -4l3 -5l-4 0l-4 -2l-16 -1l-5 0l-2 2l-3 -2l-2 4l19 18l9 4Z M2024 477l-8 1l-10 3l-1 4l1 4l4 3l20 -5l-1 -7l-5 -3Z M1988 441l6 7l-4 3l4 0l-3 5l5 4l-1 4l-3 1l11 7l5 -5l10 6l-2 5l8 -1l2 -6l4 -3l-5 -4l-1 -4l3 -2l-2 -2l2 -2l-2 -1l-4 2l-5 -3l-1 -4l-6 -2l-1 -3l-6 -4l-6 -1l-8 3Z M2001 474l2 -2l-11 -7l-5 3l-1 6l-1 1l9 6l-1 -3l4 -5l1 2l3 -1Z M2006 481l10 -3l2 -5l-10 -6l-5 5l-2 2l4 4l1 3Z M1183 792l0 4l-3 3l11 0l0 -8l-8 1Z M2108 865l4 -3l7 2l15 -2l6 -4l13 -13l-6 -11l-4 -2l-2 -4l-5 -5l-6 -1l3 -6l5 0l2 -3l-3 -16l-5 -4l-1 -7l1 -8l-5 0l0 2l-6 0l2 3l1 6l-10 13l-6 1l-8 -6l-4 2l-1 3l-5 2l0 2l-10 0l-2 -2l-7 0l-3 1l-3 -1l-7 -8l-7 1l-6 14l-6 3l7 4l16 17l3 6l7 3l2 4l6 8l4 1l13 -3l3 4l8 7Z";
+
+/* ============ palette ============ */
+const CSSV = getComputedStyle(document.documentElement);
+const C = n => CSSV.getPropertyValue(n).trim();
+const COL = {sea:C('--sea'),seaDeep:C('--sea-deep'),land:C('--land'),coast:C('--coast'),
+             pollen:C('--pollen'),paper:C('--paper'),mist:C('--mist')};
+
+/* ============ flowers ============ */
+/* Escapes, not literal emoji. 🏵️ is U+1F3F5 plus an INVISIBLE variation
+   selector; several others are single codepoints. Written as literals, a
+   stray copy-paste can add or drop the selector and the diff looks identical
+   — while every plant attempt fails the database CHECK constraint. Same class
+   of bug as the backtick in Al-`Ula: a character you cannot see in review.
+   These ten must stay in sync with public.flowers.flowers_emoji_check. */
+const FLOWERS = [
+  '\u{1F338}',          // 🌸 cherry blossom
+  '\u{1F337}',          // 🌷 tulip
+  '\u{1F339}',          // 🌹 rose
+  '\u{1F33B}',          // 🌻 sunflower
+  '\u{1F33C}',          // 🌼 blossom
+  '\u{1F33A}',          // 🌺 hibiscus
+  '\u{1F3F5}\u{FE0F}',  // 🏵️ rosette — replaced 💐 bouquet, 6 Aug 2026
+  '\u{1FAB7}',          // 🪷 lotus
+  '\u{1FABB}',          // 🪻 hyacinth
+  '\u{1F4AE}',          // 💮 white flower
+];
+
+/* The decorative rows in the about and receipts panels are built from FLOWERS
+   rather than typed by hand. The hand-typed version had quietly drifted to 8
+   of 10 — no 🌼 blossom, and nothing in the seventh slot — because it was a
+   second copy of a list that had changed. Deriving it means it cannot drift
+   again, and anything added to FLOWERS (🐝 and 🦋 at 500) appears here for
+   free. aria-hidden because it is decoration: a screen reader announcing ten
+   flower names in a row is noise, not information. */
+document.querySelectorAll('p.petalrow').forEach(el => {
+  el.textContent = FLOWERS.join('');
+  el.setAttribute('aria-hidden', 'true');
+});
+
+/* ============ projection (equirectangular, 0.1° units) ============ */
+const W = 3600, H = 1800;
+const toX = lon => (lon + 180) * 10;
+const toY = lat => (90 - lat) * 10;
+const toLon = x => x / 10 - 180;
+const toLat = y => 90 - y / 10;
+
+/* ============ cities (name|country|lat|lon|weight) ============ */
+const SEED_POINTS = '31.22,121.46;41.01,28.95;-34.61,-58.38;19.07,72.88;19.43,-99.13;39.91,116.4;24.86,67.01;39.14,117.18;23.12,113.25;28.65,77.23;55.75,37.62;22.55,114.07;23.71,90.41;37.57,126.98;-23.55,-46.64;30.58,114.27;6.45,3.39;-6.21,106.85;35.69,139.69;40.71,-74.01;23.02,113.75;25.05,121.53;-4.33,15.31;-12.04,-77.03;30.06,31.25;4.61,-74.08;51.51,-0.13;29.56,106.55;30.67,104.07;33.34,44.4;32.06,118.78;35.69,51.42;30.8,106.08;22.28,114.17;34.26,108.93;31.56,74.35;41.79,123.43;30.29,120.16;-22.91,-43.18;45.75,126.65;36.19,117.12;31.3,120.6;23.37,116.71;13.75,100.5;12.97,77.59;59.94,30.31;-33.46,-70.65;22.56,88.36;-33.87,151.21;16.81,96.16;36.67,117;13.09,80.28;34.76,113.65;-37.81,144.96;24.69,46.72;43.88,125.32;38.91,121.6;34.05,-118.24;22.34,91.83;25.04,102.72;31.2,29.92;23.03,72.59;36.06,120.38;35.1,129.03;5.35,-4;12,8.52;23.03,113.13;17.38,78.46;29.46,119.89;35.43,139.65;7.38,3.91;1.29,103.85;31.57,120.29;24.48,118.08;39.92,32.85;34.58,105.74;29.88,121.55;10.82,106.63;32.65,110.78;-33.93,18.42;37.87,112.56;52.52,13.41;39.63,118.18;31.86,117.28;40.42,-3.7;39.03,125.75;33.59,-7.61;36.79,118.06;21.32,110.57;-29.86,31.03;28.2,112.97;34.53,69.17;43.8,87.6;10.49,-66.88;25.08,55.31;18.52,73.86;21.2,72.83;21.49,39.19;38.04,114.48;26.47,80.35;50.45,30.52;-8.84,13.23;14.65,121.05;9.02,38.75;-1.28,36.82;41.85,-87.65;-12.97,-38.51;26.92,75.79;-6.82,39.27;36.06,103.84;37.46,126.71;22.93,112.04;43.7,-79.42;19.04,73.02;30.51,47.78;34.69,135.5;2.04,45.34;35.87,128.59;31.42,73.09;38.41,27.14;14.69,-17.44;26.84,80.92;30.01,31.21;-3.72,-38.54;3.44,-76.52;-7.25,112.75;-19.92,-43.94;28.68,115.85;41.89,12.51;36.32,59.57;40.65,-73.95;29.76,-95.36;40.68,-73.84;21.15,79.08;10.67,-71.61;-15.78,-47.93;18.47,-69.89;35.18,136.91;-27.47,153.03;23.13,-82.38;48.85,2.35;36.33,43.11;-26.2,28.04;22.32,114.18;30.5,47.82;43.26,76.93;18.22,109.51;6.25,-75.56;41.26,69.22;36.73,3.09;15.55,32.53;5.56,-0.2;-2.2,-79.89;39.61,109.78;15.35,44.21;33.89,35.5;-31.95,115.86;43.07,141.35;43.85,126.56;44.43,26.11;9.54,-13.69;22.72,75.83;19.36,-99.06;9.54,-13.68;40.74,107.39;10.24,-67.59;3.58,98.67;33.6,73.05;53.9,27.57;47.5,19.04;36.34,43.12;53.55,9.99;-25.43,-49.27;52.23,21.01;-6.92,107.61;-26.27,27.86;48.21,16.37;34.01,-6.83;19.6,-99.06;41.39,2.16;-25.74,28.19;36.2,37.16;45.51,-73.59;31.38,120.95;14.6,120.98;25.59,85.14;23.25,77.4;-3.1,-60.02;32.12,114.07;10.53,7.44;11.56,104.92;33.51,36.29;39.95,-75.16;33.45,-112.07;32.65,51.67;30.91,75.85;-17.83,31.05;34.69,135.18;-6.23,106.99;22.62,120.31;59.33,18.07;14.65,120.97;20.67,-103.39;40.78,-73.97;-25.29,-57.65;-8.05,-34.88;36.35,127.38;29.42,-98.49;6.69,-1.62;6.12,102.24;35.02,135.75;3.14,101.69;35.83,50.99;27.7,85.32;-2.92,104.75;30.2,71.48;8.73,77.68;19.04,-98.2;21.02,105.84;49.98,36.25;27.18,78.02;-31.41,-64.18;38.08,46.29;55.04,82.93;35.15,126.92;40.2,29.06;22.3,73.21;-1.46,-48.5;41.89,123.94;-0.23,-78.52;32.72,-117.16;33.6,130.42;-18.91,47.54;34.68,112.45;25.39,68.37;40.85,-73.87;10.16,-68.01;32.16,74.19;10.97,-74.78;28.16,113.63;-11.66,27.48;-30.03,-51.23;-6.18,106.63;28.61,76.98;-17.79,-63.18;36.6,114.47;0.32,32.58;56.85,60.61;22.81,89.56;4.05,9.7;29.45,75.67;25.34,55.41;21.43,39.83;-5.15,119.43;31.72,-106.46;35.52,139.72;-6.29,106.72;40.58,110.02;32.5,-117;32.78,-96.81;24.47,39.61;3.87,11.52;12.65,-8;20,73.79;-6.99,110.42;-4.27,15.28;18.62,73.81;56.33,44;31.96,35.95;7.2,124.44;44.8,20.47;-34.9,-56.19;-15.41,28.29;34.03,113.86;19.24,73.14;19.2,72.96;48.14,11.58;33.9,35.48;29.61,52.53;36.99,35.33;37.29,127.01;21.13,-101.67;45.46,9.19;18.54,-72.34;-34.93,138.6;28.98,77.71;19.23,82.55;28.41,77.31;34.01,71.58;7.07,125.61;21.97,96.08;29.37,113.09;19.45,-70.7;15.64,32.48;41.12,122.99;34.18,117.16;28.67,77.44;-6.4,106.82;35.91,139.66;19.22,73.08;-25.97,32.58;19.49,-99.11;26.06,119.31;22.29,70.79;-32.95,-60.64;26.58,106.72;-16.68,-49.25;-23.46,-46.53;50.09,14.42;25.32,83.01;1.15,104.02;55.68,12.57;42.7,23.32;32.89,13.19;4.78,7.01;34.4,132.45;20.72,-103.38;26.87,100.22;25.68,-100.32;53.2,50.15;54.99,73.37;6.34,5.63;7.16,124.47;40.38,49.89;11.85,13.16;55.79,49.12;19.4,-99.01;40.18,44.51;31.62,74.88;12.37,-1.53;35.88,139.63;47.23,39.72;25.44,81.84;37.66,126.83;37.06,37.38;17.68,83.2;38.27,140.87;55.15,61.43;40.09,113.29;41.69,44.83;31.65,120.74;24.15,120.68;10.01,77.48;34.34,108.7;54.74,55.97;48.46,35.04;37.44,127.14;-22.91,-47.06;23.17,79.95;22.58,88.32;32.63,117;37.34,-121.89;48.02,37.8;53.33,-6.25;51.05,-114.09;50.85,4.35;19.88,75.34;48.72,44.5;-22.76,-43.45;23.54,116.37;46.48,30.73;36,119.4;18.53,73.85;33.85,130.85;17.67,75.91;38.85,115.49;14.64,-90.51;41.29,123.77;52.48,-1.9;58.01,56.25;34.09,74.81;11.11,7.72;12.13,-86.25;-33.96,25.61;34.03,-5;50.93,6.95;35.54,129.32;30.74,76.79;11.01,76.97;40.85,14.27;-9.67,-35.74;10.4,-75.51;31.77,119.95;24.49,39.59;6.3,-10.8;18,-76.79;36.18,44.01;30.27,-97.74;56.02,92.87;19.75,96.13;26.27,73.01;35.6,140.12;-2.53,-44.3;9.92,78.12;34.05,-6.8;33.97,116.79;-17.39,-66.16;5.42,-4.02;34.8,114.31;33.31,44.18';
+
+const CITIES = [];
+const CITY_GRID = new Map();          // one degree cells -> city indices
+const REGIONS = new Map();            // "US.PA" -> "Pennsylvania"
+let citiesReady = false;
+
+function indexCities(text){
+  const lines = text.split('\n');
+  let mode = '';
+  for (let i = 0; i < lines.length; i++){
+    const line = lines[i];
+    if (line === 'REGIONS' || line === 'CITIES'){ mode = line; continue; }
+    if (mode === 'REGIONS'){
+      const bar = line.indexOf('|');
+      if (bar > 0) REGIONS.set(line.slice(0, bar), line.slice(bar + 1));
+      continue;
+    }
+    const p = line.split('|');
+    if (p.length < 5) continue;
+    const c = {name:p[0], cc:p[1], rc:p[2], lat:+p[3], lon:+p[4]};
+    const k = Math.floor(c.lat) + ',' + Math.floor(c.lon);
+    let cell = CITY_GRID.get(k);
+    if (!cell) CITY_GRID.set(k, cell = []);
+    cell.push(CITIES.push(c) - 1);
+  }
+  citiesReady = CITIES.length > 0;
+}
+
+/* The place-name list is ~49,000 towns, so it loads on its own after the map is
+   already on screen. Nothing here blocks the first paint. */
+async function loadCities(){
+  try {
+    const res = await fetch('cities.txt');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    indexCities(await res.text());
+  } catch(_){ /* labels fall back to coordinates-free wording */ }
+}
+
+/* country names come from the browser, so we only ship two-letter codes */
+const REGION = (() => { try { return new Intl.DisplayNames(['en'], {type:'region'}); }
+                        catch(_){ return null; } })();
+const COUNTRY = new Map();
+function countryName(cc){
+  if (COUNTRY.has(cc)) return COUNTRY.get(cc);
+  let n = cc;
+  try { if (REGION) n = REGION.of(cc) || cc; } catch(_){}
+  COUNTRY.set(cc, n);
+  return n;
+}
+
+const NEAR_DEG = 0.55;
+
+/* every label in the UI comes through here, so the wording stays consistent */
+/* accents and word-order differ between the city and region tables, so compare
+   them loosely: "Tokyo / Tōkyō" and "Singapore / Central Singapore" both repeat */
+const flatten = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function placeLabel(lat, lon, short){
+  const r = nearestCity(lat, lon);
+  if (r.pending) return '';                       // list not here yet: say nothing
+  if (r.far) return r.city.country || 'the open sea';
+  if (short) return r.city.name;
+  const bits = [r.city.name];
+  const reg = r.city.region;
+  if (reg){
+    const nr = flatten(reg), nc = flatten(r.city.name), nk = flatten(r.city.country);
+    if (nr !== nc && nr !== nk && !nc.includes(nr) && !nr.includes(nk)) bits.push(reg);
+  }
+  bits.push(r.city.country);
+  return bits.join(', ');
+}                // within ~60 km we name the town, else the country
+
+function nearestCity(lat, lon){
+  if (!citiesReady) return {city:{name:'', country:''}, far:true, pending:true};
+  const kx = Math.max(0.05, Math.cos(lat * Math.PI/180));
+  const cy = Math.floor(lat), cx = Math.floor(lon);
+  let best = null, bd = Infinity;
+  for (let r = 0; r <= 16; r++){
+    for (let gy = cy - r; gy <= cy + r; gy++){
+      for (let gx = cx - r; gx <= cx + r; gx++){
+        if (r > 0 && Math.abs(gy - cy) !== r && Math.abs(gx - cx) !== r) continue;
+        const cell = CITY_GRID.get(gy + ',' + gx);
+        if (!cell) continue;
+        for (let j = 0; j < cell.length; j++){
+          const c = CITIES[cell[j]];
+          const dy = c.lat - lat, dx = (c.lon - lon) * kx;
+          const d = dy*dy + dx*dx;
+          if (d < bd){ bd = d; best = c; }
+        }
+      }
+    }
+    // nothing in a further ring can beat what we already have
+    if (best && bd <= (r*kx)*(r*kx)) break;
+  }
+  if (!best) return {city:{name:'', country:'the open sea'}, far:true};
+  return {city:{name:best.name,
+                region: REGIONS.get(best.cc + '.' + best.rc) || '',
+                country: countryName(best.cc)},
+          far: Math.sqrt(bd) > NEAR_DEG};
+}
+
+/* ============ seeded RNG ============ */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rnd = mulberry32(20260801);
+const gauss = () => {
+  let u=0,v=0; while(!u) u=rnd(); while(!v) v=rnd();
+  return Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+};
+
+/* ============ land test ============ */
+const worldPath2D = new Path2D(WORLD_PATH);
+let landCtx = null;
+function initLandTest(){
+  const c = document.createElement('canvas');
+  c.width = 1800; c.height = 900;
+  const x = c.getContext('2d');
+  const scaled = new Path2D();
+  scaled.addPath(worldPath2D, new DOMMatrix().scale(0.5));
+  x.fill(scaled, 'evenodd');
+  landCtx = {ctx:x, path:scaled};
+}
+const isLand = (wx, wy) => landCtx ? landCtx.ctx.isPointInPath(landCtx.path, wx*0.5, wy*0.5, 'evenodd') : true;
+
+/* ============ garden state ============ */
+const HOUR = 3600e3, DAY = 24*HOUR;
+const SPROUT = '\u{1F331}', SHOOT = '\u{1F33F}';   // seedling, shoot
+const GROW_MS = DAY;                                // seed -> bloom
+let flowers = [];              // {x, y, f, t, b}  b = the moment it opens
+let myFlower = null;
+const now = () => Date.now();
+
+/* what a flower looks like right now: seedling, shoot, then the bloom itself */
+function glyphOf(fl, t){
+  if (t >= fl.b) return fl.f;
+  return (fl.b - t) > GROW_MS*(2/3) ? SPROUT : SHOOT;
+}
+function fmtLeft(ms){
+  if (ms <= 0) return 'now';
+  const h = Math.floor(ms/HOUR), m = Math.round((ms%HOUR)/60000);
+  if (h >= 1) return m ? `${h} hr ${m} min` : `${h} hr`;
+  return `${Math.max(1,m)} min`;
+}
+
+const DEMO_GARDEN = false;      // flip to true to repopulate the example garden
+function seedGarden(){
+  const out = [];
+  if (!DEMO_GARDEN) return out;
+  const T0 = now();
+  // SEED_POINTS holds the 400 largest cities, biggest first
+  const seeds = SEED_POINTS.split(';').map(s => s.split(',').map(Number));
+  for (let si = 0; si < seeds.length; si++){
+    const [clat, clon] = seeds[si];
+    const w = 34 * Math.pow(1 - si/seeds.length, 2) + 2;   // big cities get more flowers
+    const n = Math.max(3, Math.round(w * 1.45));
+    const spread = 0.16 + Math.sqrt(w) * 0.14;
+    for (let i=0;i<n;i++){
+      const lat = clat + gauss()*spread;
+      const lon = clon + gauss()*spread/Math.max(.35, Math.cos(clat*Math.PI/180));
+      const t = T0 - (2 + Math.pow(rnd(), .55) * 26) * DAY;
+      out.push({x:toX(lon), y:toY(lat), f:FLOWERS[(rnd()*FLOWERS.length)|0], t, b:t+GROW_MS});
+    }
+  }
+  // countryside — scattered, land only
+  let tries = 0, added = 0;
+  while (added < 820 && tries < 12000){
+    tries++;
+    const lon = -180 + rnd()*360;
+    const lat = -56 + rnd()*(84+56);
+    const wx = toX(lon), wy = toY(lat);
+    if (!isLand(wx, wy)) continue;
+    added++;
+    const t = T0 - (2 + Math.pow(rnd(), .55) * 26) * DAY;
+    out.push({x:wx, y:wy, f:FLOWERS[(rnd()*FLOWERS.length)|0], t, b:t+GROW_MS});
+  }
+  // yesterday's plantings, opening across the next day -- the map's living edge
+  for (let i=0;i<58;i++){
+    const c = CITIES[(rnd()*CITIES.length)|0];
+    const t = T0 - rnd()*GROW_MS;
+    out.push({x:toX(c.lon + gauss()*.25), y:toY(c.lat + gauss()*.2),
+              f:FLOWERS[(rnd()*FLOWERS.length)|0], t, b:t+GROW_MS});
+  }
+  // and a few that opened within the last couple of hours, still sparkling
+  for (let i=0;i<14;i++){
+    const c = CITIES[(rnd()*CITIES.length)|0];
+    const b = T0 - rnd()*2*HOUR;
+    out.push({x:toX(c.lon + gauss()*.25), y:toY(c.lat + gauss()*.2),
+              f:FLOWERS[(rnd()*FLOWERS.length)|0], t:b-GROW_MS, b});
+  }
+  return out;
+}
+
+/* ============ view ============ */
+const cv = document.getElementById('map');
+const ctx = cv.getContext('2d');
+let vw=0, vh=0, dpr=1;
+const view = {scale:.3, cx:W/2, cy:760};   // cx/cy = world point at viewport centre
+
+const TOP = 40, BOT = 1560;                     // the inhabited band, in world units
+function fitScale(){ return Math.min(vw / W, vh / (BOT - TOP)); }
+function clampView(){
+  view.scale = Math.min(MAX_ZOOM, Math.max(fitScale()*0.9, view.scale));
+  const halfW = vw/2/view.scale, halfH = vh/2/view.scale;
+  view.cx = halfW*2 >= W ? W/2 : Math.min(W - halfW, Math.max(halfW, view.cx));
+  view.cy = halfH*2 >= (BOT-TOP) ? (TOP+BOT)/2
+          : Math.min(BOT - halfH, Math.max(TOP + halfH, view.cy));
+}
+const sx = wx => (wx - view.cx) * view.scale + vw/2;
+const sy = wy => (wy - view.cy) * view.scale + vh/2;
+const ux = px => (px - vw/2) / view.scale + view.cx;
+const uy = py => (py - vh/2) / view.scale + view.cy;
+
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  vw = cv.clientWidth; vh = cv.clientHeight;
+  cv.width = vw*dpr; cv.height = vh*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  clampView(); draw();
+}
+
+/* ============ clustering ============ */
+const LADDER = [0.012, 0.04, 0.1, 0.25, 0.6, 1.5, 4, 8, 16, 30];
+// enough zoom to reach the finest rung: at 26 the smallest cell was still 28km,
+// so two flowers a kilometre apart could never be told apart
+const MAX_ZOOM = 420;
+// 'find my flower' has to reach the rung where a shared point fans out,
+// otherwise it lands on the cluster and yours stays hidden inside it
+const FIND_ZOOM = 330;
+function cellDeg(){
+  for (const d of LADDER) if (d*10*view.scale >= 34) return d;
+  return LADDER[LADDER.length-1];
+}
+function buildClusters(){
+  const T = now();
+  const cd = cellDeg(), u = cd*10;         // cell size in world units
+  const padX = 60/view.scale, padY = 60/view.scale;
+  const x0 = ux(0)-padX, x1 = ux(vw)+padX, y0 = uy(0)-padY, y1 = uy(vh)+padY;
+  const map = new Map();
+  for (const fl of flowers){
+    if (fl.x < x0 || fl.x > x1 || fl.y < y0 || fl.y > y1) continue;
+    const gx = Math.floor(fl.x/u), gy = Math.floor(fl.y/u);
+    const k = gx + ':' + gy;
+    let c = map.get(k);
+    if (!c){ c = {sx:0, sy:0, n:0, newest:0, opened:0, sprouts:0, kinds:new Map(),
+                 one:null, list:[]}; map.set(k, c); }
+    if (c.list.length < 24) c.list.push(fl);
+    c.sx += fl.x; c.sy += fl.y; c.n++;
+    if (fl.t > c.newest) c.newest = fl.t;
+    if (fl.b <= T && fl.b > c.opened) c.opened = fl.b;
+    if (fl.b > T) c.sprouts++;
+    const gl = glyphOf(fl, T);
+    c.kinds.set(gl, (c.kinds.get(gl)||0)+1);
+    c.one = c.n === 1 ? fl : null;
+  }
+  const out = [];
+  const finest = cd === LADDER[0];
+  const ring = 30 / view.scale;            // about 30px, whatever the zoom
+  for (const c of map.values()){
+    /* Coordinates are rounded to ~1.1km for privacy, so a whole town centre can
+       land on one identical point and no zoom will ever separate them. At the
+       deepest zoom, lay them out in a small ring instead — the offset is under a
+       kilometre, smaller than the rounding already applied. */
+    if (finest && c.n > 1 && c.n === c.list.length){
+      c.list.forEach((fl, i) => {
+        const a = -Math.PI/2 + (i / c.n) * Math.PI * 2;
+        out.push({x: fl.x + Math.cos(a)*ring, y: fl.y + Math.sin(a)*ring,
+                  n:1, f: glyphOf(fl, T),
+                  newest: fl.t, opened: fl.b <= T ? fl.b : 0,
+                  sprouts: fl.b > T ? 1 : 0, one: fl, fanned: true});
+      });
+      continue;
+    }
+    /* A cluster shows a flower if it has one, whatever the count. Seedlings are
+       temporary and flowers are the point, so new seeds landing in an old bed
+       must never hide what has already opened. Among open flowers, the most
+       common kind wins; failing that, a shoot beats a seed. */
+    let top = null, tn = -1;
+    for (const [k,v] of c.kinds){
+      if (k === SPROUT || k === SHOOT) continue;
+      if (v > tn){ tn = v; top = k; }
+    }
+    if (!top) top = c.kinds.has(SHOOT) ? SHOOT : SPROUT;
+    out.push({x: c.one ? c.one.x : c.sx/c.n, y: c.one ? c.one.y : c.sy/c.n,
+              n:c.n, f:top, newest:c.newest, opened:c.opened, sprouts:c.sprouts,
+              one:c.one});
+  }
+  // freshest drawn last, so new growth sits on top of the old garden
+  out.sort((a,b) => Math.max(a.newest,a.opened) - Math.max(b.newest,b.opened));
+  return out;
+}
+
+/* ============ drawing ============ */
+let clusters = [], raf = 0, needsCluster = true;
+/* The zoom the current clusters were binned for. Cell size comes off a ladder
+   keyed to view.scale, so clusters built at one zoom are wrong at another —
+   they merge flowers that should be separate. Boot used to do exactly that:
+   resize() draws (and clusters) at fitScale()*0.9, then boot raises the scale
+   to fitScale() with nothing marking the clusters stale, so the first paint
+   showed one rung too coarse until the next interaction. Comparing the scale
+   is what makes that impossible rather than remembered. */
+let clusterScale = -1;
+let glyphScale = 1;          // the share card turns this up while it takes its picture
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* ============ the opening moment ============
+   `ripples` has been here since the first version and was pushed to from four
+   places — planting, your flower opening, someone else's flower arriving — but
+   nothing ever read it. The effect was written down and never drawn. It is
+   drawn now, and every bloom anywhere in the world fires one. */
+const ripples = [];
+const RIPPLE_MS  = 2600;   // rings run 2.0s, pollen 2.4s, plus a little tail
+const SHIMMER_MS = 2 * 60 * 60 * 1000;   // a flower keeps breathing for two hours
+
+/* Flowers still to open, soonest first. Checking only the head of this each
+   frame is O(1); scanning every flower would be O(n) sixty times a second.
+
+   This exists because the map used to find out about a bloom on the 5-second
+   kick() tick. The unfurl animation is gated on `sinceOpen < 1800`, measured
+   from the real bloom timestamp — so if the rebuild landed more than 1.8s
+   late, which it did roughly two times in three, the flower simply changed
+   glyph between one frame and the next. The animation was there all along and
+   almost never ran. */
+let pending = [];
+function indexBlooms(){
+  const T = now();
+  pending = flowers.filter(f => f.b > T).sort((a, b) => a.b - b.b);
+}
+function fireDueBlooms(t){
+  let opened = false;
+  while (pending.length && pending[0].b <= t){
+    const fl = pending.shift();
+    if (t - fl.b < 60000) ripples.push({x: fl.x, y: fl.y, t: fl.b});  // not on a stale tab wake
+    opened = true;
+  }
+  if (opened) kick();     // rebuild clusters NOW, not up to 5s from now
+}
+
+function draw(){
+  const t = now();
+  fireDueBlooms(t);   // catches the exact instant, not the next 5-second tick
+  // ocean
+  const g = ctx.createLinearGradient(0,0,0,vh);
+  g.addColorStop(0, COL.seaDeep); g.addColorStop(.5, COL.sea); g.addColorStop(1, COL.seaDeep);
+  ctx.fillStyle = g; ctx.fillRect(0,0,vw,vh);
+
+  // graticule
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250,242,231,.06)'; ctx.lineWidth = 1;
+  const step = view.scale > 3 ? 5 : 15;
+  ctx.beginPath();
+  for (let lon=-180; lon<=180; lon+=step){ const X = sx(toX(lon)); ctx.moveTo(X,0); ctx.lineTo(X,vh); }
+  for (let lat=-60; lat<=80; lat+=step){ const Y = sy(toY(lat)); ctx.moveTo(0,Y); ctx.lineTo(vw,Y); }
+  ctx.stroke(); ctx.restore();
+
+  // land
+  ctx.save();
+  ctx.translate(vw/2 - view.cx*view.scale, vh/2 - view.cy*view.scale);
+  ctx.scale(view.scale, view.scale);
+  ctx.fillStyle = COL.land;
+  ctx.fill(worldPath2D, 'evenodd');
+  ctx.strokeStyle = COL.coast;
+  ctx.lineWidth = Math.max(.35, 1.1/view.scale);
+  ctx.lineJoin = 'round';
+  ctx.stroke(worldPath2D);
+  ctx.restore();
+
+  if (needsCluster || clusterScale !== view.scale){
+    clusters = buildClusters(); needsCluster = false; clusterScale = view.scale;
+  }
+
+  /* Bloom rings — drawn UNDER the flowers so the glyph is never obscured.
+     The pollen is drawn separately, after the flowers, so it sparkles in
+     front: at map scale a flower is only 19px and motes behind it were
+     effectively invisible. Rings reach ~3.2x the glyph, wide enough to read
+     from across the map without turning into a smear.
+     The flower itself is never faded — it arrives at full opacity and springs
+     down to size, so the thing you waited a day for is never dimmer than it
+     was a second ago. */
+  const eachRipple = (fn) => {
+    for (let i = ripples.length - 1; i >= 0; i--){
+      const r = ripples[i], age = t - r.t;
+      if (age > RIPPLE_MS || age < 0){ ripples.splice(i, 1); continue; }
+      const X = sx(r.x), Y = sy(r.y);
+      if (X < -140 || X > vw+140 || Y < -140 || Y > vh+140) continue;
+      fn(r, age, X, Y, 19 * glyphScale);
+    }
+  };
+  eachRipple((r, age, X, Y, base) => {
+    if (REDUCED){
+      const f = 1 - age/RIPPLE_MS;
+      ctx.beginPath(); ctx.arc(X, Y, base*1.8, 0, 7);
+      ctx.strokeStyle = `rgba(239,176,60,${0.6*f})`;
+      ctx.lineWidth = 1.8; ctx.stroke();
+      return;
+    }
+    for (let k = 0; k < 3; k++){
+      const q = (age - k*260) / 2000; if (q < 0 || q > 1) continue;
+      const e = 1 - Math.pow(1-q, 3), fade = (1-q)*(1-q);
+      ctx.beginPath(); ctx.arc(X, Y, base*0.55 + e*base*3.2, 0, 7);
+      ctx.strokeStyle = `rgba(239,176,60,${0.8*fade})`;
+      ctx.lineWidth = 3.2*fade + 0.6; ctx.stroke();
+    }
+  });
+
+  // flowers
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let drawn = 0;
+  for (const c of clusters){
+    if (drawn++ > 3000) break;
+    const X = sx(c.x), Y = sy(c.y);
+    if (X < -60 || X > vw+60 || Y < -60 || Y > vh+60) continue;
+    const planted = t - c.newest, sinceOpen = c.opened ? t - c.opened : Infinity;
+    const allSprout = c.sprouts === c.n;
+    // 🌱 covers only ~23% of its box and 🌿 about 72%, against 100% for a bloom,
+    // so the young stages are drawn larger to carry the same visual weight
+    const ink = c.f === SPROUT ? 1.34 : c.f === SHOOT ? 1.1 : 1;
+    const size = (c.n === 1 ? 19 : Math.min(44, 20 + Math.log2(c.n)*4.4)) * ink * glyphScale;
+    let s = 1;
+    if (planted < 1200){ const p = planted/1200; s = 1 + (1-p)*(1-p)*1.9; }        // pop-in
+    else if (sinceOpen < 1800){ const p = sinceOpen/1800; s = 1 + (1-p)*(1-p)*1.3; } // unfurl
+
+    /* Recently opened flowers keep breathing for two hours. Blooms happen 2-4
+       times an hour across the whole garden, so without something that lingers
+       a zoomed-out map is motionless roughly 99% of the time. Two hours keeps
+       four to eight flowers going at once — enough that the map always has a
+       pulse somewhere, without every flower shimmering. (Started at 30
+       minutes, which held only one or two and read as too still.) The ring
+       fades as the window runs out, so the map settles rather than switching
+       off. Phase is derived from position, so neighbours breathe out of step
+       instead of pulsing in unison. */
+    if (!REDUCED && c.opened && sinceOpen > RIPPLE_MS && sinceOpen < SHIMMER_MS){
+      const phase = ((c.x * 0.013 + c.y * 0.029) % 1 + 1) % 1;
+      const q = ((t / 2600) + phase) % 1;
+      const f = Math.sin(q * Math.PI) * (1 - sinceOpen/SHIMMER_MS);
+      ctx.beginPath(); ctx.arc(X, Y, size*0.62 + q*size*0.5, 0, 7);
+      ctx.strokeStyle = `rgba(239,176,60,${0.30 * f})`;
+      ctx.lineWidth = 1.5; ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(X, Y);
+    ctx.font = `${size*s}px 'BloomEmoji',"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    // 🌱 and 🌿 are mostly transparent, so the navy sea shows through the gaps in
+    // the leaves. A green cushion underneath keeps young growth reading as green.
+    const young = c.f === SPROUT || c.f === SHOOT;
+    // Emoji usually paint as colour bitmaps and ignore fillStyle, but some
+    // browsers fall back to a monochrome glyph that uses it. Never leave that to
+    // chance: without this the leftover ocean gradient painted sprouts navy.
+    ctx.fillStyle = young ? '#8fc03c' : COL.pollen;
+    // no halo on anything: the emoji are bright enough against the land, and a
+    // glow on every flower turns a full map into a smear of light
+    ctx.shadowBlur = 0;
+    ctx.fillText(c.f, 0, 0);
+    ctx.restore();
+
+    if (c.n > 1){
+      const label = c.n > 999 ? (c.n/1000).toFixed(1).replace('.0','')+'k' : String(c.n);
+      ctx.font = `700 ${(10.5*glyphScale).toFixed(1)}px "Atkinson Hyperlegible",system-ui,sans-serif`;
+      const w = ctx.measureText(label).width + 11;
+      // sit the badge clear of the glyph rather than on top of it
+      const bx = X + size*.54, by = Y + size*.54;
+      ctx.fillStyle = 'rgba(27,40,70,.9)';
+      ctx.beginPath(); ctx.roundRect(bx - w/2, by - 8, w, 16, 8); ctx.fill();
+      ctx.fillStyle = allSprout ? '#c6e078' : COL.pollen;
+      ctx.fillText(label, bx, by + .5);
+    }
+  }
+
+  /* Pollen — in FRONT of the flowers, on purpose. Ten motes rather than eight,
+     each with its own distance, size and drift derived from a hash of the
+     ripple's position, so it reads as scattered pollen and not as a mechanical
+     ring of identical dots. Each has a pale core inside a gold body: a flat
+     gold dot disappears against the land, a two-tone one stays legible over
+     both the green and the sea. They fade linearly rather than on a square, so
+     they stay visible for most of the flight instead of only the first third. */
+  if (!REDUCED) eachRipple((r, age, X, Y, base) => {
+    if (age > 2400) return;
+    for (let k = 0; k < 10; k++){
+      const h = Math.abs(Math.sin(r.x*12.9898 + r.y*78.233 + k*37.719)) % 1;
+      /* each mote gets its own flight time, so they scatter instead of moving
+         as one rigid ring — a puff of pollen, not beads on a necklace */
+      const q = Math.min(1, age / (1500 + h*900));
+      if (q >= 1) continue;
+      const e = 1 - Math.pow(1-q, 3);
+      const a = k/10*Math.PI*2 + 0.4 + h*0.62;
+      const d = base*0.5 + e*(base*2.2 + h*base*1.4);
+      const rad = (4.2*(1-q) + 1.1) * (0.7 + h*0.6);
+      const px = X + Math.cos(a)*d, py = Y + Math.sin(a)*d - e*base*(0.3 + h*0.25);
+      ctx.beginPath(); ctx.arc(px, py, rad, 0, 7);
+      ctx.fillStyle = `rgba(239,176,60,${0.95*(1-q)})`; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, rad*0.45, 0, 7);
+      ctx.fillStyle = `rgba(255,241,204,${0.9*(1-q)})`; ctx.fill();
+    }
+  });
+
+  // my flower marker
+  // mark each flower this device planted, wherever it is drawn right now
+  const marks = [];
+  for (const c of clusters){
+    if (!c.one) continue;
+    if (c.one === myFlower || (c.one.id && mineIds.has(c.one.id))) marks.push(c);
+  }
+  if (!marks.length && myFlower) marks.push({x: myFlower.x, y: myFlower.y});
+  for (const m of marks){
+    const X = sx(m.x), Y = sy(m.y);
+    if (X>-40 && X<vw+40 && Y>-40 && Y<vh+40){
+      /* the same radiating pulse the plant button uses: rings that grow out and
+         fade, so your own flower is findable without lighting up the whole map */
+      if (REDUCED){
+        ctx.beginPath(); ctx.arc(X, Y, 19, 0, 7);
+        ctx.strokeStyle = 'rgba(239,176,60,.7)'; ctx.lineWidth = 1.6; ctx.stroke();
+      } else {
+        const PERIOD = 2400;
+        for (let k = 0; k < 2; k++){
+          const p = ((t / PERIOD) + k * 0.5) % 1;
+          const fade = 1 - p;
+          ctx.beginPath();
+          ctx.arc(X, Y, 15 + p * 26, 0, 7);
+          ctx.strokeStyle = `rgba(239,176,60,${0.6 * fade * fade})`;
+          ctx.lineWidth = 0.8 + 1.8 * fade;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+}
+
+function loop(){
+  draw();
+  if (tipHit) placeTip(tipHit.x, tipHit.y);
+  raf = requestAnimationFrame(loop);
+}
+function kick(){ needsCluster = true; }
+
+/* ============ interaction ============ */
+let dragging = false, moved = false, lastX=0, lastY=0, pointers = new Map(), pinchD = 0;
+
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (pointers.size === 1){ dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY;
+    cv.classList.add('dragging'); }
+  if (pointers.size === 2){ const [a,b] = [...pointers.values()];
+    pinchD = Math.hypot(a.x-b.x, a.y-b.y); }
+});
+cv.addEventListener('pointermove', e => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (pointers.size === 2){
+    const [a,b] = [...pointers.values()];
+    const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (pinchD){ zoomAt((a.x+b.x)/2, (a.y+b.y)/2, d/pinchD); }
+    pinchD = d; moved = true; return;
+  }
+  if (dragging){
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    // a fingertip is never as still as a mouse, so allow more wobble in a tap
+    const slop = e.pointerType === 'mouse' ? 3 : 10;
+    if (Math.abs(dx) + Math.abs(dy) > slop) moved = true;
+    view.cx -= dx/view.scale; view.cy -= dy/view.scale;
+    lastX = e.clientX; lastY = e.clientY;
+    clampView(); kick(); hideTip();
+  } else hoverTip(e);
+});
+function endPointer(e){
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchD = 0;
+  if (pointers.size === 0){ dragging = false; cv.classList.remove('dragging'); }
+}
+cv.addEventListener('pointerup', e => { endPointer(e); if (!moved) onTap(e); });
+cv.addEventListener('pointercancel', endPointer);
+// a lifted finger fires pointerleave right after pointerup, which would hide the
+// tooltip the instant a tap opened it — so only a departing mouse dismisses it
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideTip(); });
+
+function zoomAt(px, py, factor){
+  const wx = ux(px), wy = uy(py);
+  view.scale *= factor; clampView();
+  view.cx = wx - (px - vw/2)/view.scale;
+  view.cy = wy - (py - vh/2)/view.scale;
+  clampView(); kick();
+}
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? .06 : .0016)));
+}, {passive:false});
+
+document.getElementById('zin').onclick  = () => zoomAt(vw/2, vh/2, 1.7);
+document.getElementById('zout').onclick = () => zoomAt(vw/2, vh/2, 1/1.7);
+document.getElementById('zfit').onclick = () => flyTo(W/2, 760, fitScale());
+
+addEventListener('keydown', e => {
+  const k = e.key, step = 60/view.scale;
+  if (k==='ArrowLeft'){ view.cx-=step; } else if (k==='ArrowRight'){ view.cx+=step; }
+  else if (k==='ArrowUp'){ view.cy-=step; } else if (k==='ArrowDown'){ view.cy+=step; }
+  else if (k==='+'||k==='='){ zoomAt(vw/2,vh/2,1.6); } else if (k==='-'){ zoomAt(vw/2,vh/2,1/1.6); }
+  else if (k==='Escape'){ closeSheet(); cancelAim(); closeAbout(); closeShare(); }
+  else return;
+  e.preventDefault(); clampView(); kick();
+});
+
+/* fly-to animation */
+let flying = null;
+function flyTo(x, y, scale, ms=1100){
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1;
+  flying = {x0:view.cx, y0:view.cy, s0:view.scale, x, y, s:scale, t0:performance.now(), ms};
+  requestAnimationFrame(stepFly);
+}
+function stepFly(ts){
+  if (!flying) return;
+  const p = Math.min(1, (ts - flying.t0)/flying.ms);
+  const e = p<.5 ? 4*p*p*p : 1-Math.pow(-2*p+2,3)/2;
+  view.cx = flying.x0 + (flying.x - flying.x0)*e;
+  view.cy = flying.y0 + (flying.y - flying.y0)*e;
+  view.scale = flying.s0 * Math.pow(flying.s/flying.s0, e);
+  clampView(); kick();
+  if (p < 1) requestAnimationFrame(stepFly); else flying = null;
+}
+
+/* tooltip + click-to-zoom share one hit test */
+const tip = document.getElementById('tip');
+function clusterAt(px, py, reach){
+  let hit = null, bd = (reach || 26) ** 2;
+  for (const c of clusters){
+    const d = (sx(c.x)-px)**2 + (sy(c.y)-py)**2;
+    if (d < bd){ bd = d; hit = c; }
+  }
+  return hit;
+}
+function hoverTip(e){
+  const r = cv.getBoundingClientRect();
+  const hit = clusterAt(e.clientX - r.left, e.clientY - r.top);
+  if (!hit){ hideTip(); cv.classList.remove('over'); return; }
+  cv.classList.toggle('over', hit.n > 1);
+  showTip(hit);
+}
+function placeTip(wx, wy){
+  const half = tip.offsetWidth / 2 + 8;
+  tip.style.left = Math.max(half, Math.min(vw - half, sx(wx))) + 'px';
+  tip.style.top  = sy(wy) + 'px';
+}
+function showTip(hit){
+  const where = placeLabel(toLat(hit.y), toLon(hit.x));
+  const at = where ? ' ' + where : '';
+  const t0 = now();
+  if (hit.n === 1 && hit.one && hit.one.b > t0){
+    tip.innerHTML = `${hit.f} <span>a seed${where ? ' near' : ''}</span>${at} <span>· opens in</span> ${fmtLeft(hit.one.b - t0)}`;
+  } else if (hit.n === 1){
+    // it has opened, so the countdown is gone — say when it went in instead
+    const when = hit.one
+      ? ` <span>· planted ${new Date(hit.one.t).toLocaleDateString('en-US',
+          {month:'long', day:'numeric', year:'numeric'})}</span>`
+      : '';
+    tip.innerHTML = `${hit.f} <span>one flower${where ? ' near' : ''}</span>${at}${when}`;
+  } else {
+    tip.innerHTML = `${hit.f} <b>${hit.n.toLocaleString()}</b>${where ? ' <span>near</span>' : ' <span>flowers</span>'}${at}` +
+      (hit.sprouts ? ` <span>· ${hit.sprouts} coming up</span>` : '');
+  }
+  tipHit = hit;
+  tip.classList.add('show');
+  placeTip(hit.x, hit.y);
+}
+let tipHit = null;
+function hideTip(){ tip.classList.remove('show'); tipHit = null; }
+
+/* ============ planting ============ */
+const sheet = document.getElementById('sheet');
+const petals = document.getElementById('petals');
+const confirmBtn = document.getElementById('confirmBtn');
+const plantBtn = document.getElementById('plantBtn');
+const subline = document.getElementById('subline');
+const hint = document.getElementById('hint');
+let chosen = null, aiming = false;
+
+FLOWERS.forEach(f => {
+  const b = document.createElement('button');
+  b.textContent = f; b.setAttribute('aria-pressed','false');
+  b.setAttribute('aria-label', 'Choose this flower');
+  b.onclick = () => {
+    chosen = f;
+    [...petals.children].forEach(c => c.setAttribute('aria-pressed', String(c === b)));
+    confirmBtn.disabled = false;
+  };
+  petals.appendChild(b);
+});
+
+function openSheet(){ sheet.classList.add('open'); document.getElementById('ctaWrap').style.opacity = 0;
+  document.getElementById('ctaWrap').style.pointerEvents = 'none'; }
+function closeSheet(){ sheet.classList.remove('open'); document.getElementById('ctaWrap').style.opacity = 1;
+  document.getElementById('ctaWrap').style.pointerEvents = 'auto'; }
+plantBtn.onclick = openSheet;
+document.getElementById('cancelBtn').onclick = closeSheet;
+
+confirmBtn.onclick = () => {
+  closeSheet();
+  if (!navigator.geolocation){ startAiming(); return; }
+  toast('Looking for where you are…');
+  navigator.geolocation.getCurrentPosition(
+    pos => plantAt(pos.coords.latitude, pos.coords.longitude),
+    () => { toast(''); startAiming(); },
+    {timeout:8000, maximumAge:600000}
+  );
+};
+
+function startAiming(){
+  aiming = true; cv.classList.add('aiming'); hint.classList.add('show');
+}
+function cancelAim(){ aiming = false; cv.classList.remove('aiming'); hint.classList.remove('show'); }
+function onTap(e){
+  const r = cv.getBoundingClientRect();
+  const px = e.clientX - r.left, py = e.clientY - r.top;
+  if (aiming){
+    cancelAim();
+    plantAt(toLat(uy(py)), toLon(ux(px)));
+    return;
+  }
+  const hit = clusterAt(px, py, e.pointerType === 'mouse' ? 26 : 36);
+  if (!hit) { hideTip(); return; }                 // tapping bare map dismisses it
+  showTip(hit);                                    // touch has no hover, so tap reveals it too
+  // open the bunch up: enough zoom to drop at least two rungs down the cluster ladder
+  const rung = LADDER.indexOf(cellDeg());
+  const drop = hit.n > 120 ? 4 : hit.n > 40 ? 3 : 2;
+  const finer = LADDER[Math.max(0, rung - drop)];
+  const target = Math.min(MAX_ZOOM, Math.max(view.scale*2.2, 34/(finer*10) * 1.15));
+  if (target > view.scale*1.05) flyTo(hit.x, hit.y, target, 900);
+  else flyTo(hit.x, hit.y, view.scale, 600);     // already as deep as it goes — just centre it
+}
+
+const snap = v => Math.round(v*100)/100;         // ~1.1 km grid
+
+async function plantAt(lat, lon){
+  lat = snap(Math.max(-58, Math.min(84, lat)));
+  lon = snap(((lon+540)%360)-180);
+  const T = now();
+  const fl = {x:toX(lon), y:toY(lat), f:chosen || FLOWERS[0], t:T, b:T+GROW_MS};
+  flowers.push(fl); myFlower = fl; mineSeen = false;
+  ripples.push({x:fl.x, y:fl.y, t:T});
+  kick(); refreshStats(); countCountries(); indexBlooms();   // yours joins the queue
+
+  const where = placeLabel(lat, lon);
+  toast(where
+    ? `Planted near ${where}. Your ${fl.f} opens in ${fmtLeft(GROW_MS)}.`
+    : `Planted. Your ${fl.f} opens in ${fmtLeft(GROW_MS)}.`);
+  pushTicker({f:fl.f, b:fl.b, where, t:fl.t, mine:true, x:fl.x, y:fl.y});
+
+  flyTo(fl.x, fl.y, Math.max(view.scale, 9), 1500);
+  updateMineUI();
+  await save(fl);
+  setTimeout(() => openShare(fl, where), 1700);
+}
+
+let mineSeen = true, mineTimer = 0;
+function updateMineUI(){
+  if (!myFlower) return;
+  clearInterval(mineTimer);
+  const tick = () => {
+    const left = myFlower.b - now();
+    if (left > 0){
+      plantBtn.innerHTML = `<span class="em">${glyphOf(myFlower, now())}</span> Find my seedling`;
+      subline.innerHTML = `it opens in <b>${fmtLeft(left)}</b> &nbsp;·&nbsp; <button id="again">plant another</button>`;
+    } else {
+      clearInterval(mineTimer);
+      plantBtn.innerHTML = `<span class="em">${myFlower.f}</span> Find my flower`;
+      subline.innerHTML = `yours is open, and it stays forever &nbsp;·&nbsp; <button id="again">plant another</button>`;
+      if (!mineSeen){
+        // it opened while they were watching: say so, and ripple where it happened
+        mineSeen = true;
+        rememberMine(myFlower, true);
+        kick();
+        ripples.push({x:myFlower.x, y:myFlower.y, t:now()});
+        toast(`${myFlower.f} Your flower just opened.`);
+      }
+    }
+    plantBtn.onclick = () => flyTo(myFlower.x, myFlower.y, FIND_ZOOM, 1400);
+    const a = document.getElementById('again'); if (a) a.onclick = openSheet;
+  };
+  tick();
+  if (myFlower.b > now()) mineTimer = setInterval(tick, 10000);
+}
+
+/* the payoff for coming back: your flower opened while you were gone */
+function celebrateBloom(){
+  const where = placeLabel(toLat(myFlower.y), toLon(myFlower.x), true);
+  setTimeout(() => {
+    toast(`${myFlower.f} Your flower opened while you were away${where ? ', near ' + where : ''}.`);
+    ripples.push({x:myFlower.x, y:myFlower.y, t:now()});
+    flyTo(myFlower.x, myFlower.y, FIND_ZOOM, 1800);
+  }, 1200);
+  mineSeen = true;
+  rememberMine(myFlower, true);
+}
+
+/* ============ storage: Supabase ============ */
+const DB_URL = 'https://mfhndhlulstpogntrxuf.supabase.co';
+const DB_KEY = 'sb_publishable_J7Ezmqd-cQkfrzT7y09Eow_QyVadFqC';   // publishable: read + plant only
+const REST   = DB_URL + '/rest/v1/flowers';          // reads only
+const PLANT  = DB_URL + '/functions/v1/plant';       // the only way in
+const DB_HEADERS = {apikey: DB_KEY, Authorization: 'Bearer ' + DB_KEY};
+
+/* your own flower is remembered on your device, not in the database */
+const MINE = 'bloom:mine';        // the latest one, for the "find my flower" button
+const MINE_ALL = 'bloom:mine:all'; // every flower this device has planted
+const pack = (fl, seen) => [fl.x, fl.y, fl.f, fl.t, fl.b, seen ? 1 : 0, fl.id ?? null];
+let memMine = null, memAll = null;
+
+/* Every flower you plant is yours, not just the newest. The ring marks all of
+   them, so a daisy planted on day one keeps its mark after you plant more. */
+const mineIds = new Set();
+
+function rememberMine(fl, seen){
+  const v = JSON.stringify(pack(fl, seen));
+  memMine = v;
+  try { localStorage.setItem(MINE, v); } catch(_){}     // private mode / sandbox: memory only
+  if (fl.id) addMine(fl.id);
+}
+function addMine(id){
+  if (!id || mineIds.has(id)) return;
+  mineIds.add(id);
+  const list = [...mineIds].slice(-60);                 // a generous trail, not unbounded
+  memAll = JSON.stringify(list);
+  try { localStorage.setItem(MINE_ALL, memAll); } catch(_){}
+}
+function recallMine(){
+  try { return localStorage.getItem(MINE) ?? memMine; } catch(_){ return memMine; }
+}
+function recallAllMine(){
+  let raw = memAll;
+  try { raw = localStorage.getItem(MINE_ALL) ?? memAll; } catch(_){}
+  if (!raw) return;
+  try { for (const id of JSON.parse(raw)) mineIds.add(id); } catch(_){}
+}
+
+const rowToFlower = r => {
+  const t = Date.parse(r.planted_at);
+  return {id: r.id, x: toX(r.lon), y: toY(r.lat), f: r.emoji, t, b: t + GROW_MS};
+};
+
+let newestSeen = 0;              // ms timestamp of the newest row we hold
+const seenIds = new Set();       // every row id we have already planted on the map
+
+/* Postgres keeps microseconds, JavaScript only milliseconds, so the newest row
+   comes back on every poll no matter how the cursor is rounded. Ids settle it. */
+function adopt(r){
+  if (seenIds.has(r.id)) return null;
+  seenIds.add(r.id);
+  const fl = rowToFlower(r);
+  if (fl.t > newestSeen) newestSeen = fl.t;
+  flowers.push(fl);
+  return fl;
+}
+
+/* PostgREST caps how many rows it will return in one response, and that ceiling is
+   the SERVER's to decide — asking for `limit=20000` does not raise it. Once the
+   garden passed 1,000 the first load came back truncated, so PLANTED read 1,000 on
+   first paint and only corrected 25 seconds later when the poll picked up the
+   remainder. It looked like a rendering delay. It was the map genuinely not having
+   the flowers: the count, the countdown, the "in bloom" tally and the share card
+   were all computed from a short list.
+
+   Left alone this gets worse, not better — at 2,500 flowers it would take three
+   poll cycles to converge, at 10,000 it would take ten.
+
+   So: page until the server stops handing back full pages. The page size is LEARNED
+   from the first response rather than assumed, because a hardcoded guess that is
+   larger than the server's real ceiling makes every first page look short, which
+   reads as "that was the last one" and reintroduces the same truncation silently. */
+const PAGE_ASK = 1000;
+
+async function fetchPage(since, offset, limit){
+  const q = new URLSearchParams({select: 'id,lat,lon,emoji,planted_at', order: 'planted_at.asc'});
+  if (since) q.set('planted_at', 'gt.' + new Date(since - 1000).toISOString());
+  q.set('offset', String(offset));
+  q.set('limit', String(limit));
+  const res = await fetch(REST + '?' + q, {headers: DB_HEADERS});
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+async function fetchFlowers(since){
+  const out = [];
+  let page = PAGE_ASK;                       // what the server actually gives us
+  for (let offset = 0, guard = 0; guard < 60; guard++){
+    const rows = await fetchPage(since, offset, PAGE_ASK);
+    out.push(...rows);
+    /* the first response reveals the ceiling: if we asked for 1,000 and got 500,
+       then 500 is a FULL page here and 499 would be the short one that ends it */
+    if (offset === 0 && rows.length) page = rows.length;
+    if (rows.length < page || rows.length === 0) break;
+    offset += rows.length;
+  }
+  return out;
+}
+
+async function load(){
+  try {
+    const rows = await fetchFlowers();
+    for (const r of rows) adopt(r);
+  } catch(_){
+    toast('Could not reach the garden just now. Your flower will still be planted.');
+  }
+
+  recallAllMine();
+  const stored = recallMine();
+  if (stored){
+    try {
+      const a = JSON.parse(stored);
+      mineSeen = !!a[5];
+      const mineId = a[6];
+      // the database already returned it: reuse that object rather than adding a twin
+      const already = mineId
+        ? flowers.find(f => f.id === mineId)
+        : flowers.find(f => f.t === a[3] && f.f === a[2]);
+      if (already){
+        myFlower = already;
+      } else {
+        myFlower = {id: mineId ?? undefined, x:a[0], y:a[1], f:a[2], t:a[3], b:a[4] ?? a[3]+GROW_MS};
+        flowers.push(myFlower);
+      }
+      updateMineUI();
+      if (myFlower.b <= now() && !mineSeen) celebrateBloom();
+    } catch(_){}
+  }
+}
+
+/* Planting goes through an edge function, not straight at the table: the
+   database no longer accepts writes from the browser at all. The function
+   rate-limits by a salted, expiring hash of the caller's address, so a script
+   cannot mint flowers faster than a person would plant them. Reads are
+   untouched — fetchFlowers still talks to the table directly.
+
+   The function answers in the same shape the table used to ([row]), so
+   everything below the fetch is exactly as it was. */
+async function save(fl){
+  rememberMine(fl, mineSeen);
+  /* A hung request must never hold the share card hostage. try/catch cannot
+     help here: a fetch that never settles never throws, so the await below
+     would wait forever and openShare would never fire. */
+  const ctl = new AbortController();
+  const bail = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(PLANT, {
+      method: 'POST',
+      headers: {...DB_HEADERS, 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        lat: +toLat(fl.y).toFixed(4),
+        lon: +toLon(fl.x).toFixed(4),
+        emoji: fl.f
+      }),
+      signal: ctl.signal
+    });
+    if (res.status === 429){
+      // a whole classroom on one WiFi looks like one visitor from out here,
+      // so say something kind rather than something accusing
+      toast('The garden is catching its breath. Try again in a minute.');
+      return;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    // adopt the server's clock, so the poller recognises this row as already ours
+    const row = (await res.json())[0];
+    if (row){
+      if (row.id) { fl.id = row.id; seenIds.add(row.id); }
+      if (row.planted_at){
+        fl.t = Date.parse(row.planted_at);
+        fl.b = fl.t + GROW_MS;
+        rememberMine(fl, mineSeen);
+      }
+    }
+    if (fl.t > newestSeen) newestSeen = fl.t;
+  } catch(_){
+    toast('Your flower is on the map, but it could not be saved. Try again in a moment.');
+  } finally {
+    clearTimeout(bail);
+  }
+}
+
+/* everyone else's flowers, arriving while you watch */
+async function pollGarden(){
+  if (document.hidden) return;
+  try {
+    const rows = await fetchFlowers(newestSeen || Date.now() - 60000);
+    let added = 0;
+    for (const r of rows){
+      const fl = adopt(r);            // returns null for anything we already have
+      if (!fl) continue;
+      added++;
+      pushTicker({f:fl.f, b:fl.b, t:fl.t, where: placeLabel(r.lat, r.lon), x:fl.x, y:fl.y});
+      ripples.push({x:fl.x, y:fl.y, t:now()});
+    }
+    if (added){ kick(); refreshStats(); countCountries(); indexBlooms(); }
+  } catch(_){}
+}
+
+/* ============ about ============ */
+const aboutSheet = document.getElementById('aboutSheet');
+const backdrop = document.getElementById('backdrop');
+function openAbout(){ aboutSheet.classList.add('open'); backdrop.classList.add('on'); }
+function closeAbout(){ aboutSheet.classList.remove('open'); backdrop.classList.remove('on'); }
+document.getElementById('aboutBtn').onclick = openAbout;
+backdrop.onclick = () => { closeAbout(); closeGoal(); };   // tap outside dismisses either
+document.getElementById('aboutPlant').onclick = () => { closeAbout(); openSheet(); };
+
+/* ============ the goal ============ */
+/* Flower counts are tied to a real donation, so this panel has one hard rule: it
+   must never imply money moved before it did. The target therefore does not roll
+   over the moment a goal is passed — it holds at "1,000 reached" until the
+   donation is actually marked as sent in the database, by hand.
+
+   THE GOALS ARE NOT EVENLY SPACED. They were every 500 until 10 Aug 2026; they are
+   now 250 · 500 · 1,000 · 2,000 · 5,000 · 10,000, because a milestone every 500
+   is a recurring bill that grows in direct proportion to the map's own success.
+   Nothing here assumes a step size — the countdown is (next.n - total) and `next`
+   is whatever row comes next in the table. The seeded rows in public.milestones
+   ARE the ladder; adding a goal means an INSERT there plus a CAUSES label. */
+const MILESTONES = DB_URL + '/rest/v1/milestones';
+const goalSheet = document.getElementById('goalSheet');
+const goalBtn = document.getElementById('goalBtn');
+let milestones = [];
+
+async function loadMilestones(){
+  try {
+    /* proof_url/proof_text ride along with donated_at because they belong to the
+       same fact: what happened, and where you can see it. Both are edited from
+       admin.html, so completing a goal is one action rather than a SQL statement
+       plus a page edit plus an upload. */
+    const q = new URLSearchParams({select: 'n,donated_at,proof_url,proof_text',
+                                   order: 'n.asc'});
+    const res = await fetch(MILESTONES + '?' + q, {headers: DB_HEADERS});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    milestones = await res.json();
+  } catch(_){
+    milestones = [];        // unreachable: the line stays hidden, the map is unaffected
+  }
+}
+
+function refreshGoal(){
+  if (!milestones.length){ goalBtn.hidden = true; return; }
+  const total = flowers.length;
+  // the largest milestone already passed but not yet paid, if there is one
+  let owed = null;
+  for (const m of milestones) if (m.n <= total && !m.donated_at) owed = m;
+  if (owed){
+    goalBtn.textContent = owed.n.toLocaleString() + ' reached';
+    goalBtn.classList.add('reached');
+  } else {
+    const next = milestones.find(m => m.n > total);
+    if (!next){ goalBtn.hidden = true; return; }   // past the last seeded milestone
+    goalBtn.textContent = (next.n - total).toLocaleString() + ' to go';
+    goalBtn.classList.remove('reached');
+  }
+  goalBtn.hidden = false;
+  /* Keep whichever pane is open honest as the count moves — but only while it IS
+     open. Rendering the panel on a count tick would set the picture's src before
+     anyone had opened anything, and the lazy-load would be lazy in name only. */
+  if (goalSheet.classList.contains('open')){
+    if (onReceipts) renderReceipts(); else renderGoalMain();
+  }
+}
+
+/* ---- the destinations ---- */
+/* ORGS is every place a milestone has ever pointed at, described once. CAUSES points
+   into it by key. The blurb, the picture and the link live HERE and nowhere else — the
+   Fund already has two milestones, and a blurb copied into CAUSES twice is a blurb that
+   drifts the first time one copy is edited. Same failure the decorative flower rows had
+   before they were derived from FLOWERS.
+
+   Everything except `name` is optional, and the render is built around that:
+
+     logo      a path under orgs/. Leave it out until the file exists — a missing key
+               draws no picture, which beats a broken one.
+     logoKind  'logo' for somebody else's real mark, 'illustration' for a drawing of
+               mine. They are styled differently on purpose and the alt text differs
+               too; an illustration must never read as an organisation's logo.
+     url + cta a link out. Generic, NOT donation-specific — 'See the location' pointing
+               at a map is as valid as 'Give to the Fund'. With no url the button falls
+               back to the tip jar, because some destinations have nothing to link to.
+     site      where the history entry links: the organisation's front door, not the
+               donate page a CTA points at. Falls back to `url`. Omit for anything that
+               is not somebody's website, and the history entry simply does not link.
+     give      true only when that link is somewhere to give money. It decides one
+               sentence of closing copy, and guessing it from the url would be wrong
+               the first time a CTA is a map.
+     w + h     the file's real pixel size, so the panel does not jump while it loads.
+
+   FILENAME CASE IS LOAD-BEARING. macOS resolves any casing, the Linux host does not, so
+   a wrong capital here looks perfect locally and 404s in production. On disk today:
+   orgs/bbhf.webp and orgs/pvtree.webp, both all lowercase. Match every new file exactly. */
+const ORGS = {
+  bbhf: {
+    name: 'The Bee &amp; Butterfly Habitat Fund',
+    logo: 'orgs/bbhf.webp', logoKind: 'logo', w: 850, h: 300,
+    blurb: 'They design native wildflower habitat for landowners, and they’ve put over ' +
+           '<em>7,000 acres</em> of it in the ground across 18 states. Their seed mixes ' +
+           'carry 40+ species where a typical program uses about ten.',
+    url: 'https://www.beeandbutterflyfund.org/donate',
+    cta: 'Give to the Fund',
+    give: true,
+    site: 'https://www.beeandbutterflyfund.org',
+  },
+  pvtree: {
+    name: 'A tree in Puerto Vallarta',
+    /* A drawing, not a mark — dark line-work on transparent, so it renders on a cream
+       card. See .about img.orgart: on the panel's own navy it would be invisible. */
+    logo: 'orgs/pvtree.webp', logoKind: 'illustration', w: 1782, h: 440,
+    /* The <a class="olink"> carries NO href. renderGoalMain fills it from `site`, so the
+       URL is written once in this object and the sentence cannot drift away from the
+       name and the picture, which point at the same place. An anchor with no href is
+       inert, so an org with no `site` degrades to plain prose, not a dead link. */
+    blurb: 'Not a donation this time — an actual tree, in the ground, in Puerto Vallarta. ' +
+           'I’m still settling the species, the park and the nursery. ' +
+           '<a class="olink">I’ll share photos and videos of the process</a>.',
+    /* The progress page, written up while the tree is still being sourced — this goal
+       takes weeks of real-world work to complete, and `site` is what lets the panel say
+       so before there is a receipt. The name, the drawing and the blurb link here.
+       Still no url/cta: this is somewhere to WATCH, not somewhere to give, so the
+       button stays the tip jar and the closing copy stays honest about that. */
+    site: 'https://buymeacoffee.com/daiseykat/1000-flowers-i-m-planting-tree',
+  },
+  wildones: {
+    name: 'Wild Ones',
+    /* Their mark is dark grey on transparent, which would all but vanish on this
+       panel's navy — the pvtree trap in reverse. The file here is their REVERSED
+       (white) logo for exactly that reason. A logo floats unframed by design, so a
+       light version is the only fix; a cream card around someone's registered
+       trademark would read as this site claiming it. `Wild Ones` is a registered
+       mark — the ® is theirs, and using it needs their say-so, same open question
+       as the Fund's. w/h only need the right RATIO; they reserve the space so the
+       panel does not jump while the file loads. */
+    logo: 'orgs/wildones.webp', logoKind: 'logo', w: 400, h: 266,
+    blurb: 'Nine people at a Milwaukee workshop in 1979; <em>over 100 chapters</em> ' +
+           'today. They give away native garden designs drawn for your own ecoregion, ' +
+           'free, and fund school gardens with small grants — in the last round, 20 of ' +
+           'them, out of $78,000 asked for.',
+    /* Their front door, NOT wildones.org/donate/ — Daisey's call, and the reasoning is
+       the useful part: she would rather someone read about an organisation before
+       deciding to give to it. Their own nav carries the donate button, so the ask is
+       one click further on rather than gone.
+       `give` is therefore deliberately UNSET. It is the one flag that is never inferred
+       from the presence of a url, and a homepage is not somewhere to give money — so the
+       closing copy must not say "click below" and mean "donate". This is the first time
+       the middle branch of that copy has ever rendered in public; see renderGoalMain. */
+    url: 'https://wildones.org',
+    cta: 'Meet Wild Ones',
+    site: 'https://wildones.org',
+  },
+};
+
+/* ---- the receipts ---- */
+/* The destination changes from milestone to milestone, so the labels live here in the
+   page, where they are cheap to edit. The database stays the only source of truth for
+   the one thing that must never be guessed: whether the money actually went. A row can
+   therefore say "reached" and "not sent yet" at the same time, which is the honest
+   state and the one a static list could not express. */
+/* Each entry: which destination it went to, and what it was. Two keys, both labels.
+   `org` is optional — a goal with no destination decided yet simply has none.
+
+   PROOF IS NOT HERE. `proof_url` and `proof_text` are columns on public.milestones,
+   edited from admin.html, and they arrive with the milestone data. That split is the
+   point: the link says where the story is, which is a fact about the goal, and it now
+   lives beside the other fact about the goal — whether the money actually went. One
+   edit in one place instead of a SQL statement, a page edit and an upload.
+
+   The URL is any https:// address or a file under receipts/, and its shape is enforced
+   by a CHECK constraint rather than by hoping. A receipt image, an unlisted video, a
+   page telling the whole story of a tree — all the same single URL, so nothing here
+   needs to change when the kind of proof changes.
+
+   The ledger stays one line per goal. If a goal deserves several photos, they belong
+   on the page the link points at, not here. */
+const CAUSES = {
+  /* No `proof` here any more. The links moved into public.milestones on 10 Aug 2026
+     and are edited from admin.html — a goal that is a process rather than a single
+     donation wants a page telling the whole story, not a .webp, and it should not
+     take a deploy to publish one. The old receipts came across with it. */
+  250:  {org: 'bbhf',
+         what: 'Bee &amp; Butterfly Habitat Fund — a first one, to start us off'},
+  500:  {org: 'bbhf',
+         what: 'Bee &amp; Butterfly Habitat Fund'},
+  1000: {org: 'pvtree',
+         what: 'Daisey plants a tree in Puerto Vallarta!'},
+  /* The ladder is deliberately NOT evenly spaced — see the note above refreshGoal().
+     Every key here must have a matching row in public.milestones or it will never
+     render; the seeded rows are the ladder, this object only labels them. */
+  2000:  {org: 'wildones',
+          what: 'Wild Ones — native plants, natural landscapes'},
+  5000:  {what: 'to be determined…'},
+  10000: {what: 'to be determined…'},
+};
+const goalTitle = document.getElementById('goalTitle');
+const goalMain = document.getElementById('goalMain');
+const goalReceipts = document.getElementById('goalReceipts');
+const receiptsToggle = document.getElementById('receiptsToggle');
+const receiptRows = document.getElementById('receiptRows');
+const goalCurrent = document.getElementById('goalCurrent');
+const goalClose = document.getElementById('goalClose');
+const goalHistory = document.getElementById('goalHistory');
+const goalGive = document.getElementById('goalGive');
+const goalCoffee = document.getElementById('goalCoffee');
+let onReceipts = false;
+
+const fmtDay = iso => new Date(iso).toLocaleDateString(undefined,
+  {day:'numeric', month:'short', year:'numeric'});
+
+/* ORGS copy is authored HTML — it carries &amp; and <em> on purpose, so it is not
+   escaped on the way in. Attributes are a different matter: one stray quote in a
+   name or a url would break out of the attribute, so those get quotes neutered.
+   Escaping the whole string here would turn &amp; into &amp;amp; on screen. */
+const attr = s => String(s).replace(/"/g, '&quot;');
+
+function renderReceipts(){
+  const total = flowers.length;
+  /* every milestone I have named, plus any already paid — so a real receipt can
+     never drop off the list just because its label was forgotten */
+  const rows = milestones.filter(m => CAUSES[m.n] || m.donated_at);
+  receiptRows.innerHTML = rows.map(m => {
+    const c = CAUSES[m.n] || {what: '—'};
+    let cls, state;
+    if (m.donated_at)      { cls = 'done';    state = 'sent ' + fmtDay(m.donated_at); }
+    else if (m.n <= total) { cls = 'reached'; state = 'reached · not sent yet'; }
+    else                   { cls = 'ahead';   state = (m.n - total).toLocaleString() + ' to go'; }
+    /* Proof comes from the database now, not from CAUSES — one place to edit, and
+       the same place that says whether the money moved. The URL's shape is enforced
+       by a CHECK constraint (https:// or receipts/… and nothing else), so it cannot
+       become a javascript: link even if something upstream went wrong.
+
+       It still only appears once the row is actually paid: otherwise a half-finished
+       goal could show "not sent yet" and a link to the story in the same line. */
+    const proof = (m.proof_url && m.donated_at)
+      ? ` · <a class="proof" href="${m.proof_url}" target="_blank" rel="noopener">` +
+        `${m.proof_text || 'see it'} ↗</a>`
+      : '';
+    return `<li class="${cls}"><span class="n">${m.n.toLocaleString()}</span>` +
+           `<span class="cause">${c.what}</span>` +
+           `<span class="state">${state}${proof}</span></li>`;
+  }).join('');
+}
+
+/* ---- the current milestone, and the history under it ---- */
+/* Three things share this panel and they answer three different questions.
+   The current milestone looks forward and there is exactly one of it.
+   The receipts are the ledger — one line per milestone, and untouched.
+   The history looks backward and accumulates — one entry per *destination*, which is
+   why the Fund appears twice in the receipts and once here. */
+
+/* The current milestone is the lowest one not yet paid for — `milestones` arrives
+   ordered n.asc, so the first unpaid row is it. Deliberately not "the next one above
+   the count": a milestone that has been reached but not sent is still the one owed,
+   and the panel has to be able to say so. */
+const currentMilestone = () => milestones.find(m => !m.donated_at) || null;
+
+/* Which destinations have actually received something, keyed by org.
+   Read from `donated_at` and from nothing else. A CAUSES entry means a label was
+   typed; it never means money moved. Returns Map(org -> [paid milestones, n.asc]),
+   so two paid milestones for one org collapse into a single entry with two dates. */
+function paidByOrg(){
+  const byOrg = new Map();
+  for (const m of milestones){
+    if (!m.donated_at) continue;                    // the only test that counts
+    const key = CAUSES[m.n] && CAUSES[m.n].org;
+    if (!key || !ORGS[key]) continue;               // paid, but pointing at nothing named
+    if (!byOrg.has(key)) byOrg.set(key, []);
+    byOrg.get(key).push(m);
+  }
+  return byOrg;
+}
+
+/* One <img>, described and styled by what the picture actually is. No `logo` key
+   means no file on disk yet, and drawing nothing beats drawing a broken frame. */
+function orgPicture(o, logoCls, artCls){
+  if (!o.logo) return '';
+  const art = o.logoKind === 'illustration';
+  /* the alt text has to say which it is: "Tree logo" would announce an organisation
+     that does not exist, and that is exactly the confusion the flag is here to stop */
+  const alt = art ? 'Illustration — ' + o.name : o.name;
+  const size = (o.w && o.h) ? ` width="${o.w}" height="${o.h}"` : '';
+  return `<img class="${art ? artCls : logoCls}"${size} src="${attr(o.logo)}" ` +
+         `alt="${attr(alt)}">`;
+}
+
+/* A picture that 404s should leave no gap and no broken-image icon. The likeliest
+   cause by far is a filename case macOS forgave and the Linux host did not. */
+function hideBroken(root){
+  root.querySelectorAll('img').forEach(img => {
+    img.onerror = () => {
+      img.hidden = true;
+      /* a picture that links has to take its link with it — an anchor left behind is
+         an invisible but still clickable box where the picture used to be */
+      const a = img.closest('a.orglink');
+      if (a) a.hidden = true;
+      const li = img.closest('li');
+      if (li) li.classList.add('nomark');          // reclaim the empty column
+    };
+  });
+}
+
+/* Rebuilt only when something it depends on actually changed. The count ticks every
+   few seconds; re-setting an <img src> on every tick would be churn for nothing. */
+let goalSig = '';
+function renderGoalMain(){
+  const m = currentMilestone(), total = flowers.length, paid = paidByOrg();
+  const sig = (m ? m.n + (m.n <= total ? 'R' : 'A') : '-') + '|' +
+    [...paid].map(([k, ms]) => k + ':' + ms.map(x => x.n).join('.')).join(',');
+  if (sig === goalSig) return;
+  goalSig = sig;
+
+  /* ---- the one we owe ---- */
+  const c = m ? CAUSES[m.n] : null;
+  const o = (c && c.org && ORGS[c.org]) || null;
+  if (!m){
+    goalCurrent.innerHTML = '';        // nothing outstanding, or no data worth trusting
+  } else {
+    const n = m.n.toLocaleString();
+    /* a destination may not be decided yet, in which case the CAUSES label is all
+       there is; and it may not even have that, in which case the number stands alone */
+    const dest = o ? o.name : (c && c.what) || '';
+    /* The destination always lands at the end of the sentence, after a colon, because
+       these labels punctuate themselves — "to be determined…" and "…Puerto Vallarta!"
+       both already close. Anything mid-sentence produced "determined…, and" or
+       "Vallarta!." Ending there means one full stop to suppress, not a comma to
+       swallow, and a label in a label's position. */
+    const stop = /[.!?…]$/.test(dest) ? '' : '.';
+    /* Where the name, the picture and any link inside the blurb all point: the
+       destination's own page. Same value and same precedence the history entry uses —
+       `site` first, the CTA's url only as a fallback — so the URL is written once in
+       ORGS and the three links here cannot drift apart. Nothing to point at and all
+       three stay exactly as they were: plain text, plain picture, no dead anchors. */
+    const dhref = o ? (o.site || o.url || '') : '';
+    const oa = dhref
+      ? `<a class="olink" href="${attr(dhref)}" target="_blank" rel="noopener">` : '';
+    const named = (dest && dhref) ? `${oa}${dest}</a>` : dest;
+    const blurb = (o && o.blurb)
+      ? (dhref ? o.blurb.replace(/<a class="olink">/g, oa) : o.blurb) : '';
+    const art = !!(o && o.logoKind === 'illustration');
+    /* 2.2:1 is the line. Above it a mark is a strip that stays short even at full width,
+       so it centres without dominating; below it the same box gets tall enough to
+       out-shout the paragraph, so it floats small instead. Read off the w/h that are
+       already in ORGS to reserve the box, so a new destination sorts itself. */
+    const wide = !!(o && !art && o.w && o.h && o.w / o.h >= 2.2);
+    const pic = o ? orgPicture(o, 'orgmark' + (wide ? ' wide' : ''), 'orgart') : '';
+    const picHtml = !pic ? ''
+      : dhref
+        ? `<a class="orglink${art ? ' art' : ''}${wide ? ' wide' : ''}" ` +
+          `href="${attr(dhref)}" target="_blank" rel="noopener">${pic}</a>`
+        : pic;
+    /* ORDER IS LOAD-BEARING. Only the floating case goes BEFORE the blurb — a float acts
+       on the content that follows it, so placed after, there would be nothing left to
+       wrap. Anything centred (an illustration, or a strip lockup) goes after the blurb,
+       where it reads as the thing being described rather than a credit beside it. */
+    const floats = !art && !wide;
+    goalCurrent.innerHTML =
+      '<p>' + (m.n <= total
+        ? `<em>${n}</em> reached, and not sent yet` +
+          (dest ? `: <em>${named}</em>${stop}` : '.')
+        : `Next, at <em>${n}</em> flowers` +
+          (dest ? `: <em>${named}</em>${stop}` : '.')) +
+      '</p>' +
+      (floats ? picHtml : '') +
+      (blurb ? `<p>${blurb}</p>` : '') +
+      (floats ? '' : picHtml);
+    hideBroken(goalCurrent);
+  }
+
+  /* ---- the closing line, and the one button that goes with it ----
+     The CTA is generic: `cta` may be "See the location" pointing at a map just as
+     easily as "Give to the Fund" pointing at a donate page, so nothing here assumes
+     the button means donate. `give` — set by hand, never inferred from the url —
+     decides the one sentence that only makes sense when it does. With no link at all
+     the tip jar stands in, and the copy says plainly that it is mine. */
+  const canLink = !!(o && o.url && o.cta);
+  goalClose.innerHTML = canLink
+    ? (o.give
+        ? 'If you can give more than I can, click below. And if you can’t, just plant ' +
+          'another flower. 🌱'
+        /* The url-without-give branch is DELIBERATELY EMPTY — Daisey's call, 17 Aug.
+           The button here goes to an organisation's front door rather than a donate
+           form, and every sentence tried for this slot either told the reader what to
+           feel or implied an ask the link does not carry. "Meet Wild Ones ↗" already
+           says what it does. The empty string is the copy.
+           An empty <p> would still take its 13px bottom margin, so goalClose is hidden
+           outright below rather than filled with nothing. */
+        : '')
+    : 'There’s no organization to donate to on this next one, so the button below is ' +
+      'just my tip jar in case you want to pitch in for supplies. Or, you can simply ' +
+      'plant another flower instead. 🌱';
+  goalClose.hidden = !goalClose.innerHTML;
+  goalGive.hidden = !canLink;
+  goalCoffee.hidden = canLink;
+  if (canLink){ goalGive.href = o.url; goalGive.textContent = o.cta + ' ↗'; }
+
+  renderHistory(paid);
+}
+
+/* Iterates ORGS, so the order on screen is the order of the object and stays mine to
+   arrange — and shows an org only if paidByOrg found it, which means at least one
+   `donated_at`. Nobody gets their name up before the money moved. With no milestones
+   data the whole section hides rather than render rows it cannot vouch for, the same
+   choice the receipts link makes. */
+function renderHistory(paid){
+  const items = milestones.length
+    ? Object.keys(ORGS).filter(k => paid.has(k)).map(k => {
+        const o = ORGS[k];
+        const dates = paid.get(k)
+          .map(x => `<span>${x.n.toLocaleString()} · sent ${fmtDay(x.donated_at)}</span>`)
+          .join('');
+        /* the entry links to the organisation's front door, not to the donate page the
+           CTA uses — this is a record of where something went, not a second ask.
+           Nothing to link to simply does not link; the mark and the name stay plain. */
+        const href = o.site || o.url || '';
+        const open = href ? `<a href="${attr(href)}" target="_blank" rel="noopener"` : '';
+        const pic = orgPicture(o, 'histlogo', 'histart');
+        const mark = pic && href ? `${open} class="mark">${pic}</a>` : pic;
+        const who  = href ? `${open}>${o.name}</a>` : o.name;
+        return `<li${mark ? '' : ' class="nomark"'}>${mark}` +
+               `<span class="who">${who}</span>` +
+               `<span class="gave">${dates}</span></li>`;
+      })
+    : [];
+  if (!items.length){ goalHistory.hidden = true; goalHistory.innerHTML = ''; return; }
+  goalHistory.innerHTML =
+    '<h3>where the flowers have gone</h3>' +
+    /* Not "has donated to the following organizations" — the goal at 1,000 is a tree,
+       which is neither an organisation nor a donation, and it is 52 flowers away. This
+       phrasing survives a destination that is a place, a planting or a day of work. */
+    '<p class="hnote">Every goal we’ve reached so far, and where it went.' +
+    '</p><ul>' + items.join('') + '</ul>';
+  hideBroken(goalHistory);
+  goalHistory.hidden = false;
+}
+
+function showReceipts(on){
+  onReceipts = on;
+  if (on) renderReceipts();
+  goalMain.hidden = on;
+  goalReceipts.hidden = !on;
+  goalTitle.textContent = on ? 'the receipts' : 'where the flowers go';
+  receiptsToggle.textContent = on ? '← where they go' : 'the receipts →';
+  goalSheet.scrollTop = 0;
+}
+receiptsToggle.onclick = () => showReceipts(!onReceipts);
+document.getElementById('receiptPlant').onclick = () => { closeGoal(); openSheet(); };
+
+/* The Fund's mark alone is 64 KB and most visitors never open this panel, so no
+   picture in here is fetched until they do. That is enforced by where the src is
+   set: only renderGoalMain() ever sets one, and renderGoalMain() only ever runs
+   from openGoal or from refreshGoal while the panel is already open. Same reasoning
+   that moved cities.txt out of the page — the map never waits on someone's logo. */
+function openGoal(){
+  renderGoalMain();
+  /* always open on the copy, never on the list; and offer the list only when the
+     milestone data actually arrived — with no data every row would be a guess */
+  showReceipts(false);
+  receiptsToggle.hidden = !milestones.length;
+  closeAbout();
+  goalSheet.classList.add('open'); backdrop.classList.add('on');
+}
+function closeGoal(){ goalSheet.classList.remove('open'); backdrop.classList.remove('on'); }
+goalBtn.onclick = openGoal;
+document.getElementById('goalPlant').onclick = () => { closeGoal(); openSheet(); };
+
+/* ============ share card ============ */
+const SHARE_URL  = 'https://daisey.com/bloom/';
+const SHARE_TEXT = "I planted a flower \u2014 let's bloom together";
+const EMOJI_FONT = "'BloomEmoji',\"Apple Color Emoji\",\"Segoe UI Emoji\",\"Noto Color Emoji\",sans-serif";
+const shareSheet = document.getElementById('shareSheet');
+const shareCardImg = document.getElementById('shareCard');
+const shareHint = document.getElementById('shareHint');
+let shareFile = null, shareObjURL = null;
+
+/* The card is a photograph of the real map canvas, not a second drawing of it.
+   An offscreen canvas does not render colour emoji on every machine — it falls
+   back to flat silhouettes — while the live canvas is already getting it right. */
+async function makeShareCard(fl, where){
+  try { await document.fonts.ready; } catch(_){}
+  const S = 1080, cx = S/2, cy = S/2;
+
+  // borrow the map canvas for one frame, at card size and centred on their flower
+  const keep = {w:cv.width, h:cv.height, vw:vw, vh:vh,
+                scale:view.scale, cx:view.cx, cy:view.cy};
+  cv.width = cv.height = S;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  vw = vh = S;
+  view.scale = S / (26 * 10);          // about 26 degrees across
+  view.cx = fl.x; view.cy = fl.y;
+  const snap = document.createElement('canvas');
+  snap.width = snap.height = S;
+  const g = snap.getContext('2d');
+  const everyone = flowers;
+  try {
+    flowers = [fl];                    // the card is about their flower, nobody else's
+    glyphScale = 4.2;                  // 19px on a map is nothing on a 1080px card
+    needsCluster = true;
+    draw();
+    g.drawImage(cv, 0, 0);
+  } finally {
+    // hand the canvas back whatever happens, or the live map keeps the card's
+    // giant flowers, wrong size, and a garden of one
+    flowers = everyone;
+    glyphScale = 1;
+    cv.width = keep.w; cv.height = keep.h;
+    vw = keep.vw; vh = keep.vh;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    view.scale = keep.scale; view.cx = keep.cx; view.cy = keep.cy;
+    needsCluster = true;
+    draw();
+  }
+
+  // settle the eye on the middle and give the words a dark bed
+  const vig = g.createRadialGradient(cx, cy, S*.12, cx, cy, S*.78);
+  vig.addColorStop(0, 'rgba(20,30,52,0)');
+  vig.addColorStop(.55, 'rgba(18,27,46,.55)');
+  vig.addColorStop(1, 'rgba(16,25,42,.94)');
+  g.fillStyle = vig;
+  g.fillRect(0, 0, S, S);
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+
+  // ring their flower
+  g.beginPath(); g.arc(cx, cy, 96, 0, 7);
+  g.strokeStyle = 'rgba(239,176,60,.85)';
+  g.lineWidth = 4;
+  g.stroke();
+
+  /* A square scaled to fill a 9:16 story keeps only the middle 56.25% of its
+     width — everything either side is cropped away. All the words live inside
+     that band so nothing is ever cut in half. */
+  const SAFE = Math.round(S * 9 / 16) - 32;      // 575px of the 1080
+
+  /* grow the type until it fills the safe width, then stop */
+  function fitFont(text, weight, family, start, floor, room){
+    let size = start;
+    do {
+      g.font = `${weight} ${size}px ${family}`;
+      size -= 2;
+    } while (size > floor && g.measureText(text).width > room);
+    return size + 2;
+  }
+
+  const HEAD = 'I planted a flower';
+  const hs = fitFont(HEAD, 400, '"Fraunces",Georgia,serif', 120, 34, SAFE);
+  const headY = 66 + hs*0.5;
+  g.fillStyle = COL.paper;
+  g.fillText(HEAD, cx, headY);
+
+  if (where){
+    const ps = fitFont('in ' + where, 400, '"Fraunces",Georgia,serif',
+                       Math.round(hs*0.5), 20, SAFE);
+    g.fillStyle = COL.mist;
+    g.font = `400 ${ps}px "Fraunces",Georgia,serif`;
+    g.fillText('in ' + where, cx, headY + hs*0.5 + 24 + ps*0.5);
+  }
+
+  // "let's bloom together", with bloom in the yellow
+  const SIGNOFF = "let's bloom together";
+  const ss = fitFont(SIGNOFF, 400, '"Fraunces",Georgia,serif', 70, 28, SAFE);
+  g.font = `400 ${ss}px "Fraunces",Georgia,serif`;
+  const a = "let's ", b = 'bloom', c = ' together';
+  const wa = g.measureText(a).width, wb = g.measureText(b).width, wc = g.measureText(c).width;
+  let x = cx - (wa + wb + wc)/2;
+  g.textAlign = 'left';
+  g.fillStyle = COL.paper;  g.fillText(a, x, 900); x += wa;
+  g.fillStyle = COL.pollen; g.fillText(b, x, 900); x += wb;
+  g.fillStyle = COL.paper;  g.fillText(c, x, 900);
+
+  g.textAlign = 'center';
+  g.fillStyle = COL.pollen;
+  // on Instagram the attached link is discarded, so this printed line is the
+  // only route back to the site — give it the full safe width
+  const URLTEXT = 'D A I S E Y . C O M / B L O O M';
+  const us = fitFont(URLTEXT, 700, '"Atkinson Hyperlegible",system-ui,sans-serif', 52, 18, SAFE);
+  g.font = `700 ${us}px "Atkinson Hyperlegible",system-ui,sans-serif`;
+  g.fillText(URLTEXT, cx, 980);
+
+  // jpeg: a 1080px map with gradients is megabytes as png, and nothing here
+  // needs transparency
+  return new Promise(res => snap.toBlob(res, 'image/jpeg', 0.92));
+}
+
+async function openShare(fl, where){
+  shareSheet.classList.add('open');
+  tuneShareOptions();
+  shareCardImg.classList.add('loading');
+  shareCardImg.removeAttribute('src');
+  try {
+    const blob = await makeShareCard(fl, where);
+    if (!blob) throw new Error('no blob');
+    if (shareObjURL) URL.revokeObjectURL(shareObjURL);
+    shareObjURL = URL.createObjectURL(blob);
+    shareCardImg.src = shareObjURL;
+    shareCardImg.classList.remove('loading');
+    try { shareFile = new File([blob], 'lets-bloom-together.jpg', {type:'image/jpeg'}); }
+    catch(_){ shareFile = null; }                 // older browsers have no File ctor
+  } catch(_){
+    shareCardImg.classList.remove('loading');
+    shareFile = null;
+  }
+}
+function closeShare(){ shareSheet.classList.remove('open'); }
+
+/* decide once, when the panel opens, what this browser can actually do */
+function tuneShareOptions(){
+  const canSheet = typeof navigator.share === 'function';
+  shareGoBtn.style.display = canSheet ? '' : 'none';
+  sharePicks.classList.toggle('on', !canSheet);
+  shareHint.textContent = canSheet
+    ? "let's bloom together"
+    : 'your browser has no share menu, so pick one';
+}
+document.getElementById('shareLater').onclick = closeShare;
+
+/* Phones hand the card to the system share sheet, which already lists every app
+   the person has. Browsers without that (Firefox on desktop) get these instead —
+   note the network links carry the page, not the personal card, since only a
+   share sheet can attach a file. */
+const sharePicks = document.getElementById('sharePicks');
+const shareGoBtn = document.getElementById('shareGo');
+
+function openWindow(url){ window.open(url, '_blank', 'noopener,noreferrer,width=620,height=560'); }
+
+sharePicks.onclick = async e => {
+  const to = e.target && e.target.dataset && e.target.dataset.to;
+  if (!to) return;
+  const u = encodeURIComponent(SHARE_URL), t = encodeURIComponent(SHARE_TEXT);
+  if (to === 'facebook') openWindow('https://www.facebook.com/sharer/sharer.php?u=' + u);
+  else if (to === 'x')   openWindow('https://twitter.com/intent/tweet?text=' + t + '&url=' + u);
+  else if (to === 'email') location.href = 'mailto:?subject=' + t + '&body=' + t + '%0A%0A' + u;
+  else if (to === 'download'){
+    if (!shareObjURL) return;
+    const a = document.createElement('a');
+    a.href = shareObjURL; a.download = 'lets-bloom-together.jpg';
+    a.click();
+    shareHint.textContent = 'saved \u2014 post it anywhere you like';
+  } else if (to === 'copy'){
+    try {
+      await navigator.clipboard.writeText(SHARE_TEXT + ' ' + SHARE_URL);
+      shareHint.textContent = 'link copied';
+    } catch(_){ shareHint.textContent = SHARE_URL; }
+  }
+};
+
+document.getElementById('shareGo').onclick = async () => {
+  const withFile = {files: shareFile ? [shareFile] : [], text: SHARE_TEXT, url: SHARE_URL};
+  try {
+    if (shareFile && navigator.canShare && navigator.canShare({files:[shareFile]})){
+      await navigator.share(withFile);                       // phone: image + link
+      closeShare(); return;
+    }
+    if (navigator.share){
+      await navigator.share({text: SHARE_TEXT, url: SHARE_URL});   // link only
+      closeShare(); return;
+    }
+    throw new Error('no share');
+  } catch(err){
+    if (err && err.name === 'AbortError') return;             // they changed their mind
+    sharePicks.classList.add('on');          // sharing failed: offer the manual routes
+    try {
+      await navigator.clipboard.writeText(SHARE_TEXT + ' ' + SHARE_URL);
+      shareHint.textContent = 'link copied \u2014 or pick one below';
+    } catch(_){
+      shareHint.textContent = 'pick one below';
+    }
+  }
+};
+
+/* ============ chrome: stats, ticker, toast ============ */
+const elTotal = document.getElementById('s-total');
+const elCountry = document.getElementById('s-country');
+const elToday = document.getElementById('s-today');
+let shownTotal = 0;
+
+let lastOpen = -1;
+function refreshStats(){
+  const target = flowers.length;
+  const t0 = now();
+  // only flowers that have actually opened count as "in bloom"; everything
+  // else is still a seed or a shoot, and "planted" already counts those
+  const open = flowers.reduce((n,f) => n + (f.b <= t0 ? 1 : 0), 0);
+  if (open !== +elToday.textContent.replace(/[^0-9]/g,'')) 
+    elToday.textContent = open.toLocaleString();
+  if (lastOpen >= 0 && open > lastOpen){
+    // something just opened somewhere: give the number a beat
+    elToday.classList.remove('bump');
+    void elToday.offsetWidth;                 // restart the animation
+    elToday.classList.add('bump');
+  }
+  lastOpen = open;
+  const step = () => {
+    const d = target - shownTotal;
+    shownTotal += Math.sign(d) * Math.max(1, Math.abs(d)*0.18);
+    if (Math.abs(target - shownTotal) < 1){ shownTotal = target; }
+    elTotal.textContent = Math.round(shownTotal).toLocaleString();
+    if (shownTotal !== target) requestAnimationFrame(step);
+  };
+  step();
+  refreshGoal();      // the countdown rides the same beat as the number above it
+}
+function countCountries(){
+  const s = new Set();
+  for (const f of flowers){
+    if (f.co === undefined){
+      const r = nearestCity(toLat(f.y), toLon(f.x));
+      if (!r.pending) f.co = r.city.country || '';
+    }
+    if (f.co) s.add(f.co);
+  }
+  elCountry.textContent = s.size;
+}
+
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg){
+  clearTimeout(toastTimer);
+  if (!msg){ toastEl.classList.remove('show'); return; }
+  // split on newlines with real <br> nodes; place names come from a data file,
+  // so the text itself stays text and is never parsed as markup
+  toastEl.textContent = '';
+  msg.split('\n').forEach((line, i) => {
+    if (i) toastEl.appendChild(document.createElement('br'));
+    toastEl.appendChild(document.createTextNode(line));
+  });
+  toastEl.classList.add('show');
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4200);
+}
+
+const tickerEl = document.getElementById('ticker');
+const tickerText = document.getElementById('ticker-text');
+const feed = [];
+function ago(t){
+  const s = (now()-t)/1000;
+  if (s < 50) return 'just now';
+  if (s < 3600) return Math.round(s/60) + ' min ago';
+  if (s < 86400) return Math.round(s/3600) + ' hr ago';
+  return Math.round(s/86400) + ' days ago';
+}
+function pushTicker(item){ feed.unshift(item); if (feed.length > 30) feed.pop(); showTicker(0); }
+let feedIdx = 0;
+/* What is on screen RIGHT NOW, which is not the same as feed[feedIdx]: the
+   index moves immediately, the text 450ms later while the old line fades out.
+   A click landing in that gap would fly to the place the line is about to
+   become, not the one still being read. The click handler uses this. */
+let tickerShown = null;
+function showTicker(i){
+  feedIdx = i;
+  const it = feed[i]; if (!it) return;
+  tickerEl.classList.add('swap');
+  setTimeout(() => {
+    const t0 = now(), growing = it.b > t0;
+    const who = it.mine ? '<em>you</em>' : 'someone';
+    // the place name is the only clickable thing in the strip — and only when
+    // we actually know where it is; older feed items carry no coordinates
+    const place = it.x != null
+      ? `<a class="tlink">${it.where}</a>`
+      : `<em>${it.where}</em>`;
+    const at = it.where ? ` near ${place}` : '';
+    tickerText.innerHTML = growing
+      ? `${SPROUT} &nbsp;${who} planted a seed${at} <span class="ago">· opens in ${fmtLeft(it.b - t0)}</span>`
+      : `${it.f} &nbsp;a flower opened${at} <span class="ago">· ${ago(it.b)}</span>`;
+    tickerShown = it;
+    tickerEl.classList.remove('swap');
+  }, 450);
+}
+
+/* One delegated listener rather than one per swap. `.ticker` stays
+   pointer-events:none so the strip never swallows a drag meant for the map
+   underneath; the link opts itself back in, and its events still bubble here. */
+tickerEl.addEventListener('click', e => {
+  if (!e.target.closest('.tlink')) return;
+  const it = tickerShown;
+  if (!it || it.x == null) return;
+  tickerHold = now() + 6000;               // don't swap out from under the flight
+  /* Deliberately much wider than FIND_ZOOM. That zoom is for your OWN flower,
+     where being nose-to-nose with it is the payoff. Arriving at a stranger's
+     the same way drops you onto one emoji in an empty green field with no
+     coastline or border in frame — you cannot tell where you are, and the
+     shape of the place is half the interest (a flower in Puerto Vallarta is
+     in a bay; you should be able to see the bay).
+
+     Expressed as five presses of the + button from the fitted world view
+     rather than a fixed number, so it means the same thing on a phone as on a
+     desktop — fitScale() differs per viewport, so a hardcoded scale would zoom
+     much harder on a small screen. */
+  flyTo(it.x, it.y, fitScale() * Math.pow(1.7, 5), 1400);
+});
+/* Holding the line while it is being pointed at.
+
+   The obvious versions both fail. Refreshing the hold on `pointerover` fires
+   exactly once, so a cursor resting still on the link goes unnoticed and the
+   line rotates out from under it after the timeout — the precise thing this
+   is meant to prevent, and it survived a first round of testing. Latching a
+   boolean on pointerover/pointerout fails the other way: pushTicker replaces
+   the innerHTML when a new flower arrives, destroying the hovered element, so
+   pointerout never fires and the ticker freezes for good.
+
+   So: remember where the pointer is, and each tick ask the live DOM what is
+   actually under it. Self-correcting — if the link was replaced or the pointer
+   moved on, the test simply stops matching and rotation resumes. One
+   elementFromPoint every 4.6s.
+
+   Gated on (hover:hover): on a touch screen the last touch point lingers after
+   the finger lifts, which would freeze the ticker permanently. Touch relies on
+   the post-click hold instead. */
+const CAN_HOVER = matchMedia('(hover: hover)').matches;
+let ptrX = -1, ptrY = -1;
+addEventListener('pointermove', e => { ptrX = e.clientX; ptrY = e.clientY; }, {passive:true});
+function pointerOnTickerLink(){
+  if (!CAN_HOVER || ptrX < 0) return false;
+  const el = document.elementFromPoint(ptrX, ptrY);
+  return !!(el && el.closest && el.closest('.tlink'));
+}
+function buildFeed(){
+  const t0 = now();
+  const recent = [...flowers]
+    .sort((a,b) => Math.max(b.t, b.b <= t0 ? b.b : 0) - Math.max(a.t, a.b <= t0 ? a.b : 0))
+    .slice(0, 26);
+  for (const f of recent){
+    feed.push({f:f.f, b:f.b, where: placeLabel(toLat(f.y), toLon(f.x)), t:f.t, x:f.x, y:f.y});
+  }
+  if (!feed.length){
+    tickerText.innerHTML = 'the ground is bare — <em>be the first to plant something</em>';
+  } else showTicker(0);
+  startTickerRotation();
+}
+
+/* The rotation timer used to live inside buildFeed(), which is called TWICE —
+   once at boot, and again when cities.txt lands and the feed is rebuilt with
+   real place names. That registered a second interval, so from then on the
+   ticker advanced on two independent 4.6s timers and read roughly twice as
+   fast as intended. Invisible while the strip was just text. Not invisible now
+   that the place name is a link: a line you are reaching for must not move
+   under your finger. One timer, created once. */
+let tickerTimer = 0, tickerHold = 0;
+function startTickerRotation(){
+  if (tickerTimer) return;
+  tickerTimer = setInterval(() => {
+    if (!feed.length || now() < tickerHold || pointerOnTickerLink()) return;
+    showTicker((feedIdx + 1) % feed.length);
+  }, 4600);
+}
+
+/* rough opening view from the visitor's timezone — never stored, never shown */
+function homeGuess(){
+  const lon = Math.max(-170, Math.min(170, -new Date().getTimezoneOffset()/60 * 15));
+  let lat = 30;
+  try {
+    const region = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/')[0];
+    lat = {America:34, Europe:50, Africa:4, Asia:28, Australia:-28,
+           Pacific:-14, Atlantic:32, Indian:-8}[region] ?? 30;
+  } catch(_){}
+  return {lat, lon};
+}
+
+/* ============ boot ============ */
+async function boot(){
+  addEventListener('resize', resize);
+  /* Canvas does not wait for webfonts. If the first frame paints before
+     BloomEmoji resolves, every flower is drawn with the system fallback —
+     the exact bug this font exists to fix, just briefer. So the first draw
+     waits for it. Started here and awaited after load(), so it costs no wall
+     clock: the font downloads while the garden is being fetched. The 3s race
+     is a dead-man's switch — if bloom-emoji.woff2 ever 404s, the map still
+     appears (with fallback glyphs) instead of never rendering at all. */
+  const emojiReady = Promise.race([
+    document.fonts.load("32px 'BloomEmoji'")
+      .then(() => document.fonts.ready)
+      .catch(() => {}),   /* REQUIRED. document.fonts.load() *rejects* when the
+                             file 404s, and a rejection wins Promise.race just
+                             as a resolution does — so without this catch the
+                             await below throws, boot() aborts, and the map
+                             never renders at all. Verified: aborting the
+                             woff2 request left the page stuck on "waking the
+                             garden…" until this line was added. */
+    new Promise(r => setTimeout(r, 3000))
+  ]);
+  if (DEMO_GARDEN) initLandTest();
+  flowers = seedGarden();
+  const cityList = loadCities();          // in parallel; nothing waits on it
+  const goalList = loadMilestones();      // likewise: the map never waits on the goal
+  await load();
+  await emojiReady;                                               // see boot() head
+  indexBlooms();          // queue every flower still due to open
+  if (landCtx){ landCtx.ctx.canvas.width = 1; landCtx = null; }   // free the land-test bitmap
+  view.scale = 0; resize();
+  view.scale = fitScale(); view.cx = W/2; view.cy = (TOP+BOT)/2;
+  if (vw < 720){ const h = homeGuess(); view.scale = fitScale()*2.6; view.cx = toX(h.lon); view.cy = toY(h.lat); }
+  clampView();
+  refreshStats(); countCountries(); buildFeed();
+  goalList.then(refreshGoal);             // fills in whenever it arrives
+  loop();
+  cityList.then(() => {                   // place names have arrived: relabel
+    if (!citiesReady) return;
+    feed.length = 0;
+    buildFeed();
+    countCountries();
+    if (myFlower) updateMineUI();
+  });
+  setInterval(pollGarden, 25000);
+  /* Growth is time-based, so nothing external ever fires when a flower opens.
+     This tick is what makes blooming visible: it redraws the map and recounts
+     the header, so both change on their own while you watch. */
+  setInterval(() => { kick(); refreshStats(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollGarden(); });
+  setTimeout(() => { if (!myFlower) toast(flowers.length
+    ? 'Every flower here was planted by someone.\nThe green shoots open tomorrow.'
+    : 'Nothing growing yet. Plant the first one.'); }, 900);
+}
+boot();
+})();
+</script>

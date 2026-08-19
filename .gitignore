@@ -1,0 +1,18 @@
+# working history, 26 iterations of index.html and their screenshots.
+# kept on disk on purpose, just not published.
+archive/
+
+# staged for removal
+_delete/
+
+# os / editor
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# never commit these, even though none exist today
+.env
+.env.*
+*.pem
+*.key

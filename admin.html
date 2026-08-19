@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Not for search engines. The security is the secret, not the obscurity, but
+     there is no reason for this to turn up in results. -->
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>bloom · goals</title>
+<style>
+  :root{
+    --night:#1b2842; --sea:#2a3f69; --pollen:#efb03c; --shoot:#9dae5a;
+    --rust:#c16936; --mist:#c1ccde; --paper:#faf2e7;
+    --hair:rgba(250,242,231,.20);
+    --display:Georgia,serif;
+    --ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--night);color:var(--paper);font-family:var(--ui);
+    font-size:16px;line-height:1.5;padding:24px 16px 60px;
+    padding-bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+  .wrap{max-width:620px;margin:0 auto}
+  h1{font-family:var(--display);font-weight:400;font-size:26px;margin:0 0 4px}
+  .sub{color:var(--mist);font-size:13.5px;margin:0 0 22px}
+  .sub b{color:var(--paper);font-weight:600}
+
+  label{display:block;font-size:12px;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--mist);opacity:.75;margin:0 0 6px}
+  input{width:100%;padding:13px 14px;border-radius:11px;border:1px solid var(--hair);
+    background:rgba(250,242,231,.06);color:var(--paper);font:inherit;font-size:16px}
+  input:focus{outline:2px solid var(--pollen);outline-offset:1px}
+  button{padding:13px 16px;border-radius:11px;border:1px solid var(--hair);
+    background:transparent;color:var(--mist);font:inherit;font-weight:600;
+    font-size:14px;cursor:pointer;transition:.16s}
+  button:hover:not(:disabled){background:rgba(200,194,232,.09);color:var(--paper)}
+  button.solid{background:var(--pollen);color:#2c3416;border-color:transparent}
+  button.solid:hover:not(:disabled){filter:brightness(1.06)}
+  button.danger{border-color:rgba(193,105,54,.55);color:var(--rust)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+
+  .gate{max-width:420px}
+  .gate .row{display:flex;gap:9px;margin-top:14px}
+  .gate .row button{flex:1}
+
+  .goal{border:1px solid var(--hair);border-radius:15px;padding:16px;margin:0 0 14px;
+    background:rgba(42,63,105,.34)}
+  .goal.sent{border-color:rgba(157,174,90,.4)}
+  .goal .head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .goal .n{font-family:var(--display);font-size:24px}
+  .goal .state{font-size:12px;letter-spacing:.03em}
+  .state.sent{color:var(--shoot)}
+  .state.ready{color:var(--pollen)}
+  .state.ahead{color:var(--mist);opacity:.6}
+  .fields{margin-top:14px;display:grid;gap:11px}
+  .acts{display:flex;gap:9px;margin-top:13px;flex-wrap:wrap}
+  .acts button{flex:1 1 auto;min-width:120px}
+  .hint{font-size:12px;color:var(--mist);opacity:.68;margin:9px 0 0;line-height:1.5}
+  .hint a{color:var(--pollen)}
+
+  .confirm{margin-top:13px;padding:13px;border-radius:11px;
+    border:1px solid rgba(193,105,54,.45);background:rgba(193,105,54,.10)}
+  .confirm[hidden]{display:none}
+  .confirm .warn{margin:0 0 11px;font-size:13px;line-height:1.5;color:#e6a882}
+  .confirm .warn b{color:var(--paper)}
+  .crow{display:flex;gap:9px;flex-wrap:wrap}
+  .crow input{flex:1 1 90px;min-width:0}
+  .crow button{flex:0 0 auto}
+  .msg{margin-top:10px;font-size:13px;padding:10px 12px;border-radius:9px;display:none}
+  .msg.show{display:block}
+  .msg.ok{background:rgba(157,174,90,.14);color:var(--shoot)}
+  .msg.err{background:rgba(193,105,54,.16);color:#e6a882}
+  .banner{margin:0 0 18px;padding:12px 14px;border-radius:11px;font-size:13.5px;display:none}
+  .banner.show{display:block}
+  .banner.err{background:rgba(193,105,54,.16);color:#e6a882}
+  .foot{margin-top:26px;padding-top:16px;border-top:1px solid var(--hair);
+    font-size:12.5px;color:var(--mist);opacity:.7}
+  .foot code{background:rgba(250,242,231,.08);padding:1px 5px;border-radius:4px;
+    font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>bloom · goals</h1>
+  <p class="sub" id="sub">Marking a goal sent is what makes the site say the money moved. Nothing else does.</p>
+
+  <div class="banner err" id="banner"></div>
+
+  <!-- ---------- the gate ---------- -->
+  <section class="gate" id="gate">
+    <label for="tok">Admin token</label>
+    <input id="tok" type="password" autocomplete="current-password"
+           inputmode="text" placeholder="paste it here">
+    <div class="row">
+      <button class="solid" id="unlock">Unlock</button>
+    </div>
+    <p class="hint">Held in this tab only, and forgotten the moment you close it.
+      Never written to disk.</p>
+  </section>
+
+  <!-- ---------- the ladder ---------- -->
+  <section id="board" hidden>
+    <div id="goals"></div>
+    <div class="acts">
+      <button id="refresh">Refresh</button>
+      <button class="danger" id="lock">Lock</button>
+    </div>
+    <p class="foot">
+      A link must be an <code>https://</code> address or a file under
+      <code>receipts/</code> — the database rejects anything else, so a mistyped
+      link can never end up live on the site.<br><br>
+      <b>Sent</b> can't be undone from here on purpose. If you ever need to reverse
+      one: <code>update public.milestones set donated_at = null where n = …;</code>
+    </p>
+  </section>
+
+</div>
+
+<script>
+const DB_URL = 'https://mfhndhlulstpogntrxuf.supabase.co';
+const DB_KEY = 'sb_publishable_J7Ezmqd-cQkfrzT7y09Eow_QyVadFqC';   // public, read-only
+const ENDPOINT = DB_URL + '/functions/v1/admin';
+
+const $ = id => document.getElementById(id);
+const gate = $('gate'), board = $('board'), goalsEl = $('goals'), banner = $('banner');
+
+/* sessionStorage, not localStorage: it dies with the tab, so a borrowed laptop or
+   a phone left on a bench does not keep the key around. Still a secret sitting in
+   a browser, so the Lock button wipes it on demand. */
+const KEY = 'bloom.admin.token';
+const getTok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch(_){ return ''; } };
+const setTok = v => { try { v ? sessionStorage.setItem(KEY, v) : sessionStorage.removeItem(KEY); } catch(_){} };
+
+let total = 0;
+
+function say(el, text, kind){
+  el.textContent = text;
+  el.className = 'msg show ' + kind;
+  if (kind === 'ok') setTimeout(() => { el.className = 'msg'; }, 4000);
+}
+function shout(text){
+  banner.textContent = text;
+  banner.className = text ? 'banner err show' : 'banner err';
+}
+
+async function call(action, extra){
+  const res = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: {apikey: DB_KEY, Authorization: 'Bearer ' + DB_KEY,
+              'Content-Type': 'application/json'},
+    body: JSON.stringify({token: getTok(), action, ...extra}),
+  });
+  let body = {};
+  try { body = await res.json(); } catch(_){}
+  if (!res.ok){
+    /* The messages worth surfacing verbatim are the ones from mark_donated and the
+       URL constraint — they say exactly what is wrong and how to fix it. */
+    const known = {
+      unauthorized: 'That token is not right.',
+      rate_limited: 'Too many attempts. Wait a few minutes.',
+      admin_not_configured: 'ADMIN_TOKEN is not set on the admin function, or is ' +
+        'shorter than 32 characters. It should be the OUTPUT of ' +
+        '“openssl rand -base64 32” (44 characters), not the command itself.',
+      bad_goal: 'That is not a goal number.',
+    };
+    throw new Error(body.detail || known[body.error] || (body.error || ('HTTP ' + res.status)));
+  }
+  return body;
+}
+
+const fmt = iso => iso
+  ? new Date(iso).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'})
+  : '';
+
+function render(rows){
+  goalsEl.innerHTML = '';
+  for (const m of rows){
+    const reached = total >= m.n;
+    const sent = !!m.donated_at;
+    const state = sent    ? {cls:'sent',  text:'sent ' + fmt(m.donated_at)}
+                : reached ? {cls:'ready', text:'reached · not sent yet'}
+                          : {cls:'ahead', text:(m.n - total).toLocaleString() + ' to go'};
+
+    const card = document.createElement('div');
+    card.className = 'goal' + (sent ? ' sent' : '');
+    /* a stable hook, so nothing has to identify a card by reading its prose —
+       "1000" is also a substring of "10,000" once you strip the comma */
+    card.dataset.goal = String(m.n);
+    card.innerHTML =
+      '<div class="head"><span class="n">' + m.n.toLocaleString() + '</span>' +
+      '<span class="state ' + state.cls + '">' + state.text + '</span></div>' +
+      '<div class="fields">' +
+        '<div><label>Story link</label><input class="url" type="url" ' +
+          'inputmode="url" autocapitalize="off" spellcheck="false" ' +
+          'placeholder="https://buymeacoffee.com/…"></div>' +
+        '<div><label>Link label</label><input class="txt" type="text" ' +
+          'placeholder="the whole story"></div>' +
+      '</div>' +
+      '<div class="acts">' +
+        '<button class="save">Save link</button>' +
+        (sent ? '' : '<button class="solid mark">Mark sent</button>') +
+      '</div>' +
+      (sent ? '' :
+      '<div class="confirm" hidden>' +
+        '<p class="warn">This tells everyone the money has gone, and it can’t be ' +
+          'undone from here. Type <b>' + m.n + '</b> to confirm.</p>' +
+        '<div class="crow">' +
+          '<input type="text" inputmode="numeric" autocomplete="off" placeholder="' + m.n + '">' +
+          '<button class="solid go" disabled>Confirm</button>' +
+          '<button class="cancel">Cancel</button>' +
+        '</div>' +
+      '</div>') +
+      '<div class="msg"></div>';
+
+    // set values as properties, never by interpolating into the HTML above
+    const url = card.querySelector('.url'), txt = card.querySelector('.txt');
+    url.value = m.proof_url || '';
+    txt.value = m.proof_text || '';
+    const msg = card.querySelector('.msg');
+
+    card.querySelector('.save').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        await call('set_proof', {n: m.n, url: url.value.trim(), text: txt.value.trim()});
+        say(msg, url.value.trim() ? 'Link saved.' : 'Link cleared.', 'ok');
+        if (!sent) say(msg, (url.value.trim() ? 'Link saved. ' : 'Link cleared. ') +
+                            'It stays hidden until this goal is marked sent.', 'ok');
+      } catch(err){ say(msg, String(err.message), 'err'); }
+      e.target.disabled = false;
+    };
+
+    /* Type-to-confirm rather than an undo button. Marking sent is the one action
+       here that makes a public claim about money, and it is deliberately not
+       reversible from this page. Inline rather than prompt(): an OS dialog blocks
+       the page, looks alien on a phone, and is the thing you least want to fight
+       standing in a park. */
+    const mark = card.querySelector('.mark');
+    const confirmBox = card.querySelector('.confirm');
+    if (mark) mark.onclick = () => {
+      mark.hidden = true;
+      confirmBox.hidden = false;
+      confirmBox.querySelector('input').focus();
+    };
+    if (confirmBox){
+      const field = confirmBox.querySelector('input');
+      const go = confirmBox.querySelector('.go');
+      const cancel = confirmBox.querySelector('.cancel');
+      const check = () => { go.disabled = field.value.trim() !== String(m.n); };
+      field.oninput = check; check();
+      field.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) go.click(); });
+      cancel.onclick = () => {
+        field.value = ''; check();
+        confirmBox.hidden = true; mark.hidden = false;
+      };
+      go.onclick = async () => {
+        go.disabled = true; cancel.disabled = true;
+        try {
+          await call('mark_sent', {n: m.n});
+          await load();
+        } catch(err){
+          say(msg, String(err.message), 'err');
+          go.disabled = false; cancel.disabled = false;
+        }
+      };
+    }
+
+    goalsEl.appendChild(card);
+  }
+}
+
+async function load(){
+  shout('');
+  try {
+    const data = await call('list', {});
+    total = data.total;
+    $('sub').innerHTML = '<b>' + total.toLocaleString() + '</b> flowers planted. ' +
+      'Marking a goal sent is what makes the site say the money moved. Nothing else does.';
+    render(data.milestones);
+    gate.hidden = true; board.hidden = false;
+  } catch(err){
+    gate.hidden = false; board.hidden = true;
+    shout(String(err.message));
+  }
+}
+
+$('unlock').onclick = () => {
+  const v = $('tok').value.trim();
+  if (!v) return;
+  setTok(v);
+  $('tok').value = '';
+  load();
+};
+$('tok').addEventListener('keydown', e => { if (e.key === 'Enter') $('unlock').click(); });
+$('refresh').onclick = load;
+$('lock').onclick = () => {
+  setTok('');
+  gate.hidden = false; board.hidden = true; goalsEl.innerHTML = '';
+  $('sub').textContent = 'Locked.';
+};
+
+if (getTok()) load();
+</script>
+</body>
+</html>

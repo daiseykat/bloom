@@ -1,0 +1,13 @@
+{
+  "name": "let\u2019s bloom together",
+  "short_name": "bloom",
+  "description": "Plant a flower on the world map. Come back tomorrow and watch it open.",
+  "start_url": "/bloom/",
+  "display": "standalone",
+  "background_color": "#1b2842",
+  "theme_color": "#1b2842",
+  "icons": [
+    { "src": "/bloom/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/bloom/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
